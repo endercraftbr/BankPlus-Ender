@@ -25,23 +25,23 @@ import org.bukkit.entity.Player;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 
 public class BPEconomy {
 
     private final Bank originBank;
-    private final HashMap<UUID, Holder> holders = new HashMap<>();
-    private final Set<UUID> operations = new HashSet<>();
-
-    private final String moneyPath, interestPath, debtPath, levelPath;
+    private final Cache<UUID, Holder> holders = Caffeine.newBuilder()
+            .expireAfterAccess(10, TimeUnit.MINUTES)
+            .build();
+    private final Set<UUID> operations = ConcurrentHashMap.newKeySet();
 
     public BPEconomy(Bank originBank) {
         this.originBank = originBank;
-
-        String bankName = originBank.getIdentifier();
-        this.moneyPath = "banks." + bankName + ".money";
-        this.interestPath = "banks." + bankName + ".interest";
-        this.debtPath = "banks." + bankName + ".debt";
-        this.levelPath = "banks." + bankName + ".level";
     }
 
     /**
@@ -52,7 +52,8 @@ public class BPEconomy {
      */
     public static BPEconomy get(String bankName) {
         Bank bank = BankRegistry.getBank(bankName);
-        if (bank == null) return null;
+        if (bank == null)
+            return null;
         return bank.getBankEconomy();
     }
 
@@ -63,7 +64,8 @@ public class BPEconomy {
      */
     public static List<BPEconomy> list() {
         List<BPEconomy> economies = new ArrayList<>();
-        for (Bank bank : BankRegistry.getBanks().values()) economies.add(bank.getBankEconomy());
+        for (Bank bank : BankRegistry.getBanks().values())
+            economies.add(bank.getBankEconomy());
         return economies;
     }
 
@@ -81,11 +83,13 @@ public class BPEconomy {
      * <p>
      * This is a heavy method, and it is preferable to call it asynchronously.
      *
-     * @return A hashmap with the player name as KEY and the sum of all the player bank balances as VALUE.
+     * @return A hashmap with the player name as KEY and the sum of all the player
+     *         bank balances as VALUE.
      */
     public static LinkedHashMap<String, BigDecimal> getAllEconomiesBankBalances() {
         LinkedHashMap<String, BigDecimal> balances = new LinkedHashMap<>();
-        for (OfflinePlayer p : Bukkit.getOfflinePlayers()) balances.put(p.getName(), getBankBalancesSum(p));
+        for (OfflinePlayer p : Bukkit.getOfflinePlayers())
+            balances.put(p.getName(), getBankBalancesSum(p));
         return balances;
     }
 
@@ -98,8 +102,10 @@ public class BPEconomy {
         BigDecimal amount = BigDecimal.ZERO;
         for (BPEconomy economy : list()) {
             BigDecimal add;
-            if (economy.isPlayerLoaded(p)) add = economy.getBankBalance(p);
-            else add = economy.getHolder(p).money;
+            if (economy.isPlayerLoaded(p))
+                add = economy.getBankBalance(p);
+            else
+                add = economy.getHolder(p).money;
 
             amount = amount.add(add);
         }
@@ -116,7 +122,7 @@ public class BPEconomy {
      * @return A set of uuids.
      */
     public Set<UUID> getLoadedPlayers() {
-        return holders.keySet();
+        return holders.asMap().keySet();
     }
 
     /**
@@ -130,7 +136,7 @@ public class BPEconomy {
      * @return true if the player has been loaded, false otherwise.
      */
     public boolean isPlayerLoaded(OfflinePlayer p) {
-        return holders.containsKey(p.getUniqueId());
+        return holders.getIfPresent(p.getUniqueId()) != null;
     }
 
     /**
@@ -153,14 +159,17 @@ public class BPEconomy {
      * If the player is already loaded, it will return the registered holder.
      *
      * @param p             The player.
-     * @param wasRegistered If false, the money in the main bank will be set as first join amount.
+     * @param wasRegistered If false, the money in the main bank will be set as
+     *                      first join amount.
      * @return The holder of the specified player.
      */
     public Holder getHolder(OfflinePlayer p, boolean wasRegistered) {
-        if (isPlayerLoaded(p)) return holders.get(p.getUniqueId());
+        Holder holder = holders.getIfPresent(p.getUniqueId());
+        if (holder != null)
+            return holder;
 
         boolean useStartAmount = !wasRegistered && BankUtils.isMainBank(originBank);
-        Holder holder = new Holder();
+        holder = new Holder();
 
         String bankName = originBank.getIdentifier();
 
@@ -168,7 +177,30 @@ public class BPEconomy {
         holder.debt = BPSQL.getDebt(p, bankName);
         holder.money = useStartAmount ? ConfigValues.getStartAmount() : BPSQL.getMoney(p, bankName);
 
+        holders.put(p.getUniqueId(), holder);
         return holder;
+    }
+
+    /**
+     * Sincroniza o Holder local puxando as variáveis mais recentes diretamente do
+     * banco.
+     * Somente funciona quando as credenciais e features de SQL/multi-instância
+     * estão ativados e
+     * caso o player esteja devidamente cacheado e online.
+     *
+     * @param p The offline player.
+     */
+    public void syncHolder(OfflinePlayer p) {
+        if (!isPlayerLoaded(p))
+            return;
+        Holder holder = holders.getIfPresent(p.getUniqueId());
+        if (holder == null)
+            return;
+
+        String bankName = originBank.getIdentifier();
+        holder.money = BPSQL.getMoney(p, bankName);
+        holder.debt = BPSQL.getDebt(p, bankName);
+        holder.bankLevel = BPSQL.getBankLevel(p, bankName);
     }
 
     /**
@@ -192,14 +224,13 @@ public class BPEconomy {
      * loading from MySQL or other processes that requires time.
      *
      * @param p             The player to load.
-     * @param wasRegistered If false, the money in the main bank will be set as first join amount.
+     * @param wasRegistered If false, the money in the main bank will be set as
+     *                      first join amount.
      *                      return only a copy of the holder to read values.
      * @return The holder created.
      */
     public Holder loadPlayer(OfflinePlayer p, boolean wasRegistered) {
-        Holder holder = getHolder(p, wasRegistered);
-        holders.putIfAbsent(p.getUniqueId(), holder);
-        return holder;
+        return getHolder(p, wasRegistered);
     }
 
     /**
@@ -209,22 +240,27 @@ public class BPEconomy {
      * @return The holder that has been removed.
      */
     public Holder unloadPlayer(OfflinePlayer p) {
-        return holders.remove(p.getUniqueId());
+        Holder h = holders.getIfPresent(p.getUniqueId());
+        holders.invalidate(p.getUniqueId());
+        return h != null ? h : new Holder();
     }
 
     /**
      * Get the player bank balance of the selected bank.
      * <p>
-     * If the player hasn't been loaded or is offline, you should use getHolder to retrieve information.
+     * If the player hasn't been loaded or is offline, you should use getHolder to
+     * retrieve information.
      *
      * @param p The player.
      */
     public BigDecimal getBankBalance(OfflinePlayer p) {
         // If the player is online but is still loading its account, return 0.
-        if (p.isOnline() && !isPlayerLoaded(p)) return BigDecimal.ZERO;
+        if (p.isOnline() && !isPlayerLoaded(p))
+            return BigDecimal.ZERO;
 
         // Using #getHolder fixes the problem with offline values, loading them if not
-        // present in the hashmap, or getting the already registered for better performance.
+        // present in the hashmap, or getting the already registered for better
+        // performance.
         return getHolder(p).money;
     }
 
@@ -236,11 +272,12 @@ public class BPEconomy {
      * BPTransactionListeners without ignoring the events,
      * it will cause an infinite loop and crash the server.
      * <p>
-     * To fix that, use the method #(OfflinePlayer, BigDecimal, Boolean(ignoreEvents))
+     * To fix that, use the method #(OfflinePlayer, BigDecimal,
+     * Boolean(ignoreEvents))
      *
      * @return Number representing the actual amount set.
      */
-    public BigDecimal setBankBalance(OfflinePlayer p, BigDecimal amount) {
+    public CompletableFuture<BigDecimal> setBankBalance(OfflinePlayer p, BigDecimal amount) {
         return setBankBalance(p, amount, TransactionType.SET);
     }
 
@@ -250,7 +287,7 @@ public class BPEconomy {
      * @param ignoreEvents Choose if ignoring or not the bankplus transaction event.
      * @return Number representing the actual amount set.
      */
-    public BigDecimal setBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents) {
+    public CompletableFuture<BigDecimal> setBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents) {
         return setBankBalance(p, amount, ignoreEvents, TransactionType.SET);
     }
 
@@ -262,37 +299,39 @@ public class BPEconomy {
      * BPTransactionListeners without ignoring the events,
      * it will cause an infinite loop and crash the server.
      * <p>
-     * To fix that, use the method #(OfflinePlayer, BigDecimal, Boolean(ignoreEvents))
+     * To fix that, use the method #(OfflinePlayer, BigDecimal,
+     * Boolean(ignoreEvents))
      *
      * @param type Override the transaction type with the one you choose.
      * @return Number representing the actual amount set.
      */
-    public BigDecimal setBankBalance(OfflinePlayer p, BigDecimal amount, TransactionType type) {
+    public CompletableFuture<BigDecimal> setBankBalance(OfflinePlayer p, BigDecimal amount, TransactionType type) {
         return setBankBalance(p, amount, false, type);
     }
 
-    private BigDecimal setBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents, TransactionType type) {
-        BigDecimal result = BigDecimal.ZERO;
-        if (!startAndCheckOperationAllowed(p)) return result;
+    private CompletableFuture<BigDecimal> setBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents,
+            TransactionType type) {
+        return runSync(() -> {
+            if (!startAndCheckOperationAllowed(p))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        if (!ignoreEvents) {
-            BPPreTransactionEvent event = preTransactionEvent(p, type, amount);
-            if (event.isCancelled()) {
-                endOperation(p);
-                return result;
+            BigDecimal target = amount;
+            if (!ignoreEvents) {
+                BPPreTransactionEvent event = preTransactionEvent(p, type, target);
+                if (event.isCancelled()) {
+                    endOperation(p);
+                    return CompletableFuture.completedFuture(BigDecimal.ZERO);
+                }
+                target = event.getTransactionAmount();
             }
 
-            amount = event.getTransactionAmount();
-        }
+            BigDecimal capacity = BankUtils.getCapacity(originBank, p);
+            if (capacity.compareTo(BigDecimal.ZERO) > 0)
+                target = target.min(capacity);
 
-        BigDecimal capacity = BankUtils.getCapacity(originBank, p);
-        if (capacity.compareTo(BigDecimal.ZERO) > 0) amount = amount.min(capacity);
-
-        result = result.max(amount);
-        setMoney(p, result);
-
-        if (!ignoreEvents) afterTransactionEvent(p, type, result);
-        return result;
+            BigDecimal result = BigDecimal.ZERO.max(target);
+            return setMoney(p, result, ignoreEvents, type, result);
+        }).thenCompose(future -> future);
     }
 
     /**
@@ -303,11 +342,12 @@ public class BPEconomy {
      * BPTransactionListeners without ignoring the events,
      * it will cause an infinite loop and crash the server.
      * <p>
-     * To fix that, use the method #(OfflinePlayer, BigDecimal, Boolean(ignoreEvents))
+     * To fix that, use the method #(OfflinePlayer, BigDecimal,
+     * Boolean(ignoreEvents))
      *
      * @return Number representing the actual amount added.
      */
-    public BigDecimal addBankBalance(OfflinePlayer p, BigDecimal amount) {
+    public CompletableFuture<BigDecimal> addBankBalance(OfflinePlayer p, BigDecimal amount) {
         return addBankBalance(p, amount, false, TransactionType.ADD);
     }
 
@@ -317,7 +357,7 @@ public class BPEconomy {
      * @param ignoreEvents Choose if ignoring or not the bankplus transaction event.
      * @return Number representing the actual amount added.
      */
-    public BigDecimal addBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents) {
+    public CompletableFuture<BigDecimal> addBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents) {
         return addBankBalance(p, amount, ignoreEvents, TransactionType.ADD);
     }
 
@@ -329,45 +369,44 @@ public class BPEconomy {
      * BPTransactionListeners without ignoring the events,
      * it will cause an infinite loop and crash the server.
      * <p>
-     * To fix that, use the method #(OfflinePlayer, BigDecimal, Boolean(ignoreEvents))
+     * To fix that, use the method #(OfflinePlayer, BigDecimal,
+     * Boolean(ignoreEvents))
      *
      * @param type Override the transaction type with the one you choose.
      * @return Number representing the actual amount added.
      */
-    public BigDecimal addBankBalance(OfflinePlayer p, BigDecimal amount, TransactionType type) {
+    public CompletableFuture<BigDecimal> addBankBalance(OfflinePlayer p, BigDecimal amount, TransactionType type) {
         return addBankBalance(p, amount, false, type);
     }
 
-    private BigDecimal addBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents, TransactionType type) {
-        BigDecimal result = BigDecimal.ZERO;
-        if (!startAndCheckOperationAllowed(p)) return result;
+    private CompletableFuture<BigDecimal> addBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents,
+            TransactionType type) {
+        return runSync(() -> {
+            if (!startAndCheckOperationAllowed(p))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        if (!ignoreEvents) {
-            BPPreTransactionEvent event = preTransactionEvent(p, type, amount);
-            if (event.isCancelled()) {
-                endOperation(p);
-                return result;
+            BigDecimal target = amount;
+            if (!ignoreEvents) {
+                BPPreTransactionEvent event = preTransactionEvent(p, type, target);
+                if (event.isCancelled()) {
+                    endOperation(p);
+                    return CompletableFuture.completedFuture(BigDecimal.ZERO);
+                }
+                target = event.getTransactionAmount();
             }
 
-            amount = event.getTransactionAmount();
-        }
-
-        BigDecimal capacity = BankUtils.getCapacity(originBank, p), balance = getBankBalance(p);
-        if (capacity.compareTo(BigDecimal.ZERO) <= 0) {
-            result = amount;
-            setMoney(p, balance.add(result));
-        } else {
-            if (balance.add(amount).compareTo(capacity) < 0) {
-                result = amount;
-                setMoney(p, balance.add(result));
-            } else {
+            BigDecimal capacity = BankUtils.getCapacity(originBank, p);
+            BigDecimal balance = getBankBalance(p);
+            BigDecimal result;
+            if (capacity.compareTo(BigDecimal.ZERO) <= 0)
+                result = target;
+            else if (balance.add(target).compareTo(capacity) < 0)
+                result = target;
+            else
                 result = capacity.subtract(balance).max(BigDecimal.ZERO);
-                setMoney(p, capacity);
-            }
-        }
 
-        if (!ignoreEvents) afterTransactionEvent(p, type, result);
-        return result;
+            return addMoneyAtomic(p, result, ignoreEvents, type);
+        }).thenCompose(future -> future);
     }
 
     /**
@@ -378,11 +417,12 @@ public class BPEconomy {
      * BPTransactionListeners without ignoring the events,
      * it will cause an infinite loop and crash the server.
      * <p>
-     * To fix that, use the method #(OfflinePlayer, BigDecimal, Boolean(ignoreEvents))
+     * To fix that, use the method #(OfflinePlayer, BigDecimal,
+     * Boolean(ignoreEvents))
      *
      * @return Number representing the actual amount removed.
      */
-    public BigDecimal removeBankBalance(OfflinePlayer p, BigDecimal amount) {
+    public CompletableFuture<BigDecimal> removeBankBalance(OfflinePlayer p, BigDecimal amount) {
         return removeBankBalance(p, amount, false, TransactionType.REMOVE);
     }
 
@@ -392,7 +432,7 @@ public class BPEconomy {
      * @param ignoreEvents Choose if ignoring or not the bankplus transaction event.
      * @return Number representing the actual amount removed.
      */
-    public BigDecimal removeBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents) {
+    public CompletableFuture<BigDecimal> removeBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents) {
         return removeBankBalance(p, amount, ignoreEvents, TransactionType.REMOVE);
     }
 
@@ -404,37 +444,36 @@ public class BPEconomy {
      * BPTransactionListeners without ignoring the events,
      * it will cause an infinite loop and crash the server.
      * <p>
-     * To fix that, use the method #(OfflinePlayer, BigDecimal, Boolean(ignoreEvents))
+     * To fix that, use the method #(OfflinePlayer, BigDecimal,
+     * Boolean(ignoreEvents))
      *
      * @param type Override the transaction type with the one you choose.
      * @return Number representing the actual amount removed.
      */
-    public BigDecimal removeBankBalance(OfflinePlayer p, BigDecimal amount, TransactionType type) {
+    public CompletableFuture<BigDecimal> removeBankBalance(OfflinePlayer p, BigDecimal amount, TransactionType type) {
         return removeBankBalance(p, amount, false, type);
     }
 
-    private BigDecimal removeBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents, TransactionType type) {
-        BigDecimal result = BigDecimal.ZERO;
-        if (!startAndCheckOperationAllowed(p)) return result;
+    private CompletableFuture<BigDecimal> removeBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents,
+            TransactionType type) {
+        return runSync(() -> {
+            if (!startAndCheckOperationAllowed(p))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        if (!ignoreEvents) {
-            BPPreTransactionEvent event = preTransactionEvent(p, type, amount);
-            if (event.isCancelled()) {
-                endOperation(p);
-                return result;
+            BigDecimal target = amount;
+            if (!ignoreEvents) {
+                BPPreTransactionEvent event = preTransactionEvent(p, type, target);
+                if (event.isCancelled()) {
+                    endOperation(p);
+                    return CompletableFuture.completedFuture(BigDecimal.ZERO);
+                }
+                target = event.getTransactionAmount();
             }
 
-            amount = event.getTransactionAmount();
-        }
-
-        BigDecimal balance = getBankBalance(p);
-        if (balance.subtract(amount).compareTo(BigDecimal.ZERO) < 0) result = balance;
-        else result = amount;
-
-        setMoney(p, balance.subtract(result));
-
-        if (!ignoreEvents) afterTransactionEvent(p, type, result);
-        return result;
+            BigDecimal balance = getBankBalance(p);
+            BigDecimal result = balance.subtract(target).compareTo(BigDecimal.ZERO) < 0 ? balance : target;
+            return removeMoneyAtomic(p, result, ignoreEvents, type);
+        }).thenCompose(future -> future);
     }
 
     /**
@@ -443,7 +482,8 @@ public class BPEconomy {
      * @param p The player.
      */
     public BigDecimal getDebt(OfflinePlayer p) {
-        if (!isPlayerLoaded(p)) return BigDecimal.ZERO;
+        if (!isPlayerLoaded(p))
+            return BigDecimal.ZERO;
         return getHolder(p).debt;
     }
 
@@ -453,10 +493,25 @@ public class BPEconomy {
      * @param p      The player.
      * @param amount The new debt amount.
      */
-    public void setDebt(OfflinePlayer p, BigDecimal amount) {
-        if (!startAndCheckOperationAllowed(p)) return;
-        loadPlayer(p).setDebt(amount);
-        endOperation(p);
+    public CompletableFuture<BigDecimal> setDebt(OfflinePlayer p, BigDecimal amount) {
+        return runSync(() -> {
+            if (!startAndCheckOperationAllowed(p))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
+
+            BigDecimal newDebt = amount.max(BigDecimal.ZERO);
+            return runAsync(() -> BPSQL.atomicSetDebt(p, originBank.getIdentifier(), newDebt))
+                    .thenCompose(updated -> runSync(() -> {
+                        loadPlayer(p).setDebt(updated);
+                        endOperation(p);
+                        return updated;
+                    })).whenComplete((ignored, throwable) -> {
+                        if (throwable != null)
+                            runSync(() -> {
+                                endOperation(p);
+                                return null;
+                            });
+                    });
+        }).thenCompose(future -> future);
     }
 
     /**
@@ -466,7 +521,8 @@ public class BPEconomy {
      * @return The current bank level.
      */
     public int getBankLevel(OfflinePlayer p) {
-        if (!isPlayerLoaded(p)) return 1;
+        if (!isPlayerLoaded(p))
+            return 1;
         return getHolder(p).bankLevel;
     }
 
@@ -476,20 +532,99 @@ public class BPEconomy {
      * @param p     The player.
      * @param level The new level to set.
      */
-    public void setBankLevel(OfflinePlayer p, int level) {
-        if (!startAndCheckOperationAllowed(p)) return;
-        loadPlayer(p).setBankLevel(level);
-        endOperation(p);
+    public CompletableFuture<Integer> setBankLevel(OfflinePlayer p, int level) {
+        return runSync(() -> {
+            if (!startAndCheckOperationAllowed(p))
+                return CompletableFuture.completedFuture(1);
+
+            int newLevel = Math.max(1, level);
+            return runAsync(() -> BPSQL.atomicSetBankLevel(p, originBank.getIdentifier(), newLevel))
+                    .thenCompose(updated -> runSync(() -> {
+                        loadPlayer(p).setBankLevel(updated);
+                        broadcastInvalidate(p);
+                        endOperation(p);
+                        return updated;
+                    })).whenComplete((ignored, throwable) -> {
+                        if (throwable != null)
+                            runSync(() -> {
+                                endOperation(p);
+                                return null;
+                            });
+                    });
+        }).thenCompose(future -> future);
     }
 
     /**
-     * Method internally used to simplify the transactions, automatically end operations.
+     * Method internally used to simplify the transactions, automatically end
+     * operations.
      */
-    private void setMoney(OfflinePlayer p, BigDecimal amount) {
-        // In set-operations, use #loadPlayer, to make sure that the instance
-        // gets cached and when the saving cycle ends the edits will be applied.
-        loadPlayer(p).setMoney(amount);
-        endOperation(p);
+    private CompletableFuture<BigDecimal> setMoney(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents,
+            TransactionType type, BigDecimal transactionAmount) {
+        return runAsync(() -> BPSQL.atomicSetBalance(p, originBank.getIdentifier(), amount))
+                .thenCompose(updated -> runSync(() -> {
+                    loadPlayer(p).setMoney(updated);
+                    broadcastInvalidate(p);
+                    if (!ignoreEvents)
+                        afterTransactionEvent(p, type, transactionAmount);
+                    endOperation(p);
+                    return updated;
+                })).whenComplete((ignored, throwable) -> {
+                    if (throwable != null)
+                        runSync(() -> {
+                            endOperation(p);
+                            return null;
+                        });
+                });
+    }
+
+    private CompletableFuture<BigDecimal> addMoneyAtomic(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents,
+            TransactionType type) {
+        return runAsync(() -> BPSQL.atomicModifyBalance(p, originBank.getIdentifier(), amount, true))
+                .thenCompose(updated -> runSync(() -> {
+                    loadPlayer(p).setMoney(updated);
+                    broadcastInvalidate(p);
+                    if (!ignoreEvents)
+                        afterTransactionEvent(p, type, amount);
+                    endOperation(p);
+                    return amount;
+                })).whenComplete((ignored, throwable) -> {
+                    if (throwable != null)
+                        runSync(() -> {
+                            endOperation(p);
+                            return null;
+                        });
+                });
+    }
+
+    private CompletableFuture<BigDecimal> removeMoneyAtomic(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents,
+            TransactionType type) {
+        return runAsync(() -> BPSQL.atomicModifyBalance(p, originBank.getIdentifier(), amount, false))
+                .thenCompose(updated -> runSync(() -> {
+                    loadPlayer(p).setMoney(updated);
+                    broadcastInvalidate(p);
+                    if (!ignoreEvents)
+                        afterTransactionEvent(p, type, amount);
+                    endOperation(p);
+                    return amount;
+                })).whenComplete((ignored, throwable) -> {
+                    if (throwable != null)
+                        runSync(() -> {
+                            endOperation(p);
+                            return null;
+                        });
+                });
+    }
+
+    public void invalidateLocalCache(java.util.UUID uuid) {
+        holders.invalidate(uuid);
+    }
+
+    private void broadcastInvalidate(OfflinePlayer p) {
+        if (ConfigValues.isMultiInstanceEnabled() && BankPlus.INSTANCE().getRedisManager() != null) {
+            BankPlus.INSTANCE().getRedisManager().publish("bankplus:balance_update",
+                    ConfigValues.getMultiInstanceNode() + "|" + originBank.getIdentifier() + "|"
+                            + p.getUniqueId().toString());
+        }
     }
 
     /**
@@ -498,55 +633,66 @@ public class BPEconomy {
      * @param p      The player depositing.
      * @param amount The amount to deposit.
      */
-    public void deposit(Player p, BigDecimal amount) {
-        // There is no need to check for startAndCheckOperationAllowed because
-        // it is done at the end of the method when adding bank balance.
-        if (BPUtils.isBankFull(p, originBank)) return;
+    public CompletableFuture<BigDecimal> deposit(Player p, BigDecimal amount) {
+        return runSync(() -> {
+            if (BPUtils.isBankFull(p, originBank))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        BPPreTransactionEvent event = preTransactionEvent(p, TransactionType.DEPOSIT, amount);
-        if (event.isCancelled()) return;
+            BPPreTransactionEvent event = preTransactionEvent(p, TransactionType.DEPOSIT, amount);
+            if (event.isCancelled())
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        amount = event.getTransactionAmount();
-        if (minimumAmount(p, amount, ConfigValues.getDepositMinimumAmount())) return;
+            BigDecimal txAmount = event.getTransactionAmount();
+            if (minimumAmount(p, txAmount, ConfigValues.getDepositMinimumAmount()))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        Economy economy = BankPlus.INSTANCE().getVaultEconomy();
-        BigDecimal wallet = BigDecimal.valueOf(economy.getBalance(p));
-        if (!BPUtils.checkPreRequisites(wallet, amount, p)) return;
+            Economy economy = BankPlus.INSTANCE().getVaultEconomy();
+            BigDecimal wallet = BigDecimal.valueOf(economy.getBalance(p));
+            if (!BPUtils.checkPreRequisites(wallet, txAmount, p))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        // If it's more than the player's wallet, use the wallet amount.
-        if (wallet.compareTo(amount) < 0) amount = wallet;
+            if (wallet.compareTo(txAmount) < 0)
+                txAmount = wallet;
 
-        BigDecimal maxDeposit = ConfigValues.getMaxDepositAmount(); // If it's more than the max deposit amount, use the max amount.
-        if (maxDeposit.compareTo(BigDecimal.ZERO) > 0 && amount.compareTo(maxDeposit) >= 0) amount = maxDeposit;
+            BigDecimal maxDeposit = ConfigValues.getMaxDepositAmount();
+            if (maxDeposit.compareTo(BigDecimal.ZERO) > 0 && txAmount.compareTo(maxDeposit) >= 0)
+                txAmount = maxDeposit;
 
-        BigDecimal capacity = BankUtils.getCapacity(originBank, p).subtract(getBankBalance(p)), finalAmount = amount.min(capacity);
+            BigDecimal capacity = BankUtils.getCapacity(originBank, p).subtract(getBankBalance(p));
+            BigDecimal finalAmount = txAmount.min(capacity);
 
-        BigDecimal depositTaxes = ConfigValues.getDepositTaxes(), taxes = BigDecimal.ZERO;
-        if (depositTaxes.compareTo(BigDecimal.ZERO) > 0 && !p.hasPermission("bankplus.deposit.bypass-taxes")) {
-            if (amount.compareTo(capacity) <= 0)
-                taxes = finalAmount.multiply(depositTaxes.divide(BigDecimal.valueOf(100)));
-            else {
-                // Makes it able to fill the bank if a higher number is used.
-                taxes = capacity.multiply(depositTaxes).divide(BigDecimal.valueOf(100), RoundingMode.DOWN);
-                taxes = taxes.min(finalAmount).max(BigDecimal.ZERO);
-                finalAmount = finalAmount.add(taxes);
+            BigDecimal depositTaxes = ConfigValues.getDepositTaxes();
+            BigDecimal taxes = BigDecimal.ZERO;
+            if (depositTaxes.compareTo(BigDecimal.ZERO) > 0 && !p.hasPermission("bankplus.deposit.bypass-taxes")) {
+                if (txAmount.compareTo(capacity) <= 0) {
+                    taxes = finalAmount.multiply(depositTaxes.divide(BigDecimal.valueOf(100)));
+                } else {
+                    taxes = capacity.multiply(depositTaxes).divide(BigDecimal.valueOf(100), RoundingMode.DOWN);
+                    taxes = taxes.min(finalAmount).max(BigDecimal.ZERO);
+                    finalAmount = finalAmount.add(taxes);
+                }
             }
-        }
 
-        BigDecimal actualDepositingMoney = finalAmount.subtract(taxes);
+            BigDecimal actualDepositingMoney = finalAmount.subtract(taxes);
+            EconomyResponse depositResponse = economy.withdrawPlayer(p, finalAmount.doubleValue());
+            if (BPUtils.hasFailed(p, depositResponse))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        EconomyResponse depositResponse = economy.withdrawPlayer(p, finalAmount.doubleValue());
-        if (BPUtils.hasFailed(p, depositResponse)) return;
+            BigDecimal eventAmount = txAmount;
+            BigDecimal finalTaxes = taxes;
+            return addBankBalance(p, actualDepositingMoney, true)
+                    .thenCompose(added -> runSync(() -> {
+                        List<String> replacers = BPUtils.placeValues(p, added);
+                        replacers.addAll(BPUtils.placeValues(finalTaxes, "taxes"));
+                        BPMessages.sendIdentifier(p, "Success-Deposit", replacers);
 
-        addBankBalance(p, actualDepositingMoney, true);
+                        if (ConfigValues.isDepositSoundEnabled())
+                            BPUtils.playSound(ConfigValues.getDepositSound(), p);
 
-        List<String> replacers = BPUtils.placeValues(p, actualDepositingMoney);
-        replacers.addAll(BPUtils.placeValues(taxes, "taxes"));
-        BPMessages.sendIdentifier(p, "Success-Deposit", replacers);
-
-        if (ConfigValues.isDepositSoundEnabled()) BPUtils.playSound(ConfigValues.getDepositSound(), p);
-
-        afterTransactionEvent(p, TransactionType.DEPOSIT, amount);
+                        afterTransactionEvent(p, TransactionType.DEPOSIT, eventAmount);
+                        return added;
+                    }));
+        }).thenCompose(future -> future);
     }
 
     /**
@@ -555,49 +701,64 @@ public class BPEconomy {
      * @param p      The player withdrawing.
      * @param amount The amount to withdraw.
      */
-    public void withdraw(Player p, BigDecimal amount) {
-        // There is no need to check for startAndCheckOperationAllowed because
-        // it is done at the end of the method when removing bank balance.
-        BPPreTransactionEvent event = preTransactionEvent(p, TransactionType.WITHDRAW, amount);
-        if (event.isCancelled()) return;
+    public CompletableFuture<BigDecimal> withdraw(Player p, BigDecimal amount) {
+        return runSync(() -> {
+            BPPreTransactionEvent event = preTransactionEvent(p, TransactionType.WITHDRAW, amount);
+            if (event.isCancelled())
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        amount = event.getTransactionAmount();
-        if (minimumAmount(p, amount, ConfigValues.getWithdrawMinimumAmount())) return;
+            BigDecimal txAmount = event.getTransactionAmount();
+            if (minimumAmount(p, txAmount, ConfigValues.getWithdrawMinimumAmount()))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        BigDecimal bankBal = getBankBalance(p);
-        if (!BPUtils.checkPreRequisites(bankBal, amount, p)) return;
+            BigDecimal bankBal = getBankBalance(p);
+            if (!BPUtils.checkPreRequisites(bankBal, txAmount, p))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        BigDecimal maxWithdraw = ConfigValues.getMaxWithdrawAmount();
-        if (maxWithdraw.compareTo(BigDecimal.ZERO) > 0 && amount.compareTo(maxWithdraw) >= 0) amount = maxWithdraw;
-        if (bankBal.compareTo(amount) < 0) amount = bankBal;
+            BigDecimal maxWithdraw = ConfigValues.getMaxWithdrawAmount();
+            if (maxWithdraw.compareTo(BigDecimal.ZERO) > 0 && txAmount.compareTo(maxWithdraw) >= 0)
+                txAmount = maxWithdraw;
+            if (bankBal.compareTo(txAmount) < 0)
+                txAmount = bankBal;
 
-        BigDecimal withdrawTaxes = ConfigValues.getWithdrawTaxes(), taxes = BigDecimal.ZERO;
-        if (withdrawTaxes.compareTo(BigDecimal.ZERO) > 0 && !p.hasPermission("bankplus.withdraw.bypass-taxes")) {
-            taxes = amount.multiply(withdrawTaxes).divide(BigDecimal.valueOf(100), RoundingMode.DOWN);
-            taxes = taxes.min(amount).max(BigDecimal.ZERO);
-        }
+            BigDecimal withdrawTaxes = ConfigValues.getWithdrawTaxes();
+            BigDecimal taxes = BigDecimal.ZERO;
+            if (withdrawTaxes.compareTo(BigDecimal.ZERO) > 0 && !p.hasPermission("bankplus.withdraw.bypass-taxes")) {
+                taxes = txAmount.multiply(withdrawTaxes).divide(BigDecimal.valueOf(100), RoundingMode.DOWN);
+                taxes = taxes.min(txAmount).max(BigDecimal.ZERO);
+            }
 
-        EconomyResponse withdrawResponse = BankPlus.INSTANCE().getVaultEconomy().depositPlayer(p, amount.subtract(taxes).doubleValue());
-        if (BPUtils.hasFailed(p, withdrawResponse)) return;
+            EconomyResponse withdrawResponse = BankPlus.INSTANCE().getVaultEconomy()
+                    .depositPlayer(p, txAmount.subtract(taxes).doubleValue());
+            if (BPUtils.hasFailed(p, withdrawResponse))
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        removeBankBalance(p, amount, true);
+            BigDecimal eventAmount = txAmount;
+            BigDecimal finalTaxes = taxes;
+            return removeBankBalance(p, txAmount, true)
+                    .thenCompose(removed -> runSync(() -> {
+                        List<String> replacers = BPUtils.placeValues(p, removed.subtract(finalTaxes));
+                        replacers.addAll(BPUtils.placeValues(finalTaxes, "taxes"));
+                        BPMessages.sendIdentifier(p, "Success-Withdraw", replacers);
 
-        List<String> replacers = BPUtils.placeValues(p, amount.subtract(taxes));
-        replacers.addAll(BPUtils.placeValues(taxes, "taxes"));
-        BPMessages.sendIdentifier(p, "Success-Withdraw", replacers);
+                        if (ConfigValues.isWithdrawSoundEnabled())
+                            BPUtils.playSound(ConfigValues.getWithdrawSound(), p);
 
-        if (ConfigValues.isWithdrawSoundEnabled()) BPUtils.playSound(ConfigValues.getWithdrawSound(), p);
-
-        afterTransactionEvent(p, TransactionType.WITHDRAW, amount);
+                        afterTransactionEvent(p, TransactionType.WITHDRAW, eventAmount);
+                        return removed;
+                    }));
+        }).thenCompose(future -> future);
     }
 
     /**
-     * Initialize the custom withdraw task for the selected player (Withdraw through chat).
+     * Initialize the custom withdraw task for the selected player (Withdraw through
+     * chat).
      *
      * @param p The player.
      */
     public void customDeposit(Player p) {
-        if (MessageValues.isTitleCustomAmountEnabled()) BPUtils.sendTitle(MessageValues.getCustomDepositTitle(), p);
+        if (MessageValues.isTitleCustomAmountEnabled())
+            BPUtils.sendTitle(MessageValues.getCustomDepositTitle(), p);
 
         BPMessages.sendIdentifier(p, "Chat-Deposit");
         p.closeInventory();
@@ -614,12 +775,14 @@ public class BPEconomy {
     }
 
     /**
-     * Initialize the custom deposit task for the selected player (Deposit through chat).
+     * Initialize the custom deposit task for the selected player (Deposit through
+     * chat).
      *
      * @param p The player.
      */
     public void customWithdraw(Player p) {
-        if (MessageValues.isTitleCustomAmountEnabled()) BPUtils.sendTitle(MessageValues.getCustomWithdrawTitle(), p);
+        if (MessageValues.isTitleCustomAmountEnabled())
+            BPUtils.sendTitle(MessageValues.getCustomWithdrawTitle(), p);
 
         BPMessages.sendIdentifier(p, "Chat-Withdraw");
         p.closeInventory();
@@ -643,28 +806,31 @@ public class BPEconomy {
      * @param amount How much money you want to pay.
      * @param toBank The bank where the money will be added.
      */
-    public void pay(Player from, Player to, BigDecimal amount, Bank toBank) {
-        if (!startAndCheckOperationAllowed(from) || !startAndCheckOperationAllowed(to)) return;
+    public CompletableFuture<Void> pay(Player from, Player to, BigDecimal amount, Bank toBank) {
+        return runSync(() -> {
+            BigDecimal senderBalance = getBankBalance(from);
+            if (senderBalance.compareTo(amount) < 0) {
+                BPMessages.sendIdentifier(from, "Insufficient-Money");
+                return CompletableFuture.<Void>completedFuture(null);
+            }
 
-        BigDecimal senderBalance = getBankBalance(from);
-        // Check if the sender has at least more than 0 money
-        if (senderBalance.compareTo(amount) < 0) {
-            BPMessages.sendIdentifier(from, "Insufficient-Money");
-            return;
-        }
+            BPEconomy toEconomy = toBank.getBankEconomy();
+            if (toEconomy.getBankBalance(to).compareTo(BankUtils.getCapacity(toBank, to)) >= 0) {
+                BPMessages.sendIdentifier(from, "Bank-Full", "%player%$" + to.getName());
+                return CompletableFuture.<Void>completedFuture(null);
+            }
 
-        BPEconomy toEconomy = toBank.getBankEconomy();
-        // Check if the receiver of the payment has the bank full
-        if (toEconomy.getBankBalance(to).compareTo(BankUtils.getCapacity(toBank, to)) >= 0) {
-            BPMessages.sendIdentifier(from, "Bank-Full", "%player%$" + to.getName());
-            return;
-        }
-
-        BigDecimal added = toEconomy.addBankBalance(to, amount, TransactionType.PAY), extra = amount.subtract(added);
-        BPMessages.sendIdentifier(to, "Payment-Received", BPUtils.placeValues(from, added));
-
-        BigDecimal removed = removeBankBalance(from, amount.subtract(extra), TransactionType.PAY);
-        BPMessages.sendIdentifier(from, "Payment-Sent", BPUtils.placeValues(to, removed));
+            return toEconomy.addBankBalance(to, amount, TransactionType.PAY)
+                    .thenCompose(added -> runSync(() -> {
+                        BigDecimal extra = amount.subtract(added);
+                        BPMessages.sendIdentifier(to, "Payment-Received", BPUtils.placeValues(from, added));
+                        return removeBankBalance(from, amount.subtract(extra), TransactionType.PAY)
+                                .thenCompose(removed -> runSync(() -> {
+                                    BPMessages.sendIdentifier(from, "Payment-Sent", BPUtils.placeValues(to, removed));
+                                    return (Void) null;
+                                }));
+                    })).thenCompose(future -> future);
+        }).thenCompose(future -> future);
     }
 
     private boolean minimumAmount(Player p, BigDecimal amount, BigDecimal minimum) {
@@ -677,17 +843,17 @@ public class BPEconomy {
 
     private BPPreTransactionEvent preTransactionEvent(OfflinePlayer p, TransactionType type, BigDecimal amount) {
         BPPreTransactionEvent event = new BPPreTransactionEvent(
-                p, type, getBankBalance(p), BankPlus.INSTANCE().getVaultEconomy().getBalance(p), amount, originBank.getIdentifier()
-        );
-        BPUtils.callEvent(event);
+                p, type, getBankBalance(p), BankPlus.INSTANCE().getVaultEconomy().getBalance(p), amount,
+                originBank.getIdentifier());
+        Bukkit.getPluginManager().callEvent(event);
         return event;
     }
 
     private void afterTransactionEvent(OfflinePlayer p, TransactionType type, BigDecimal amount) {
         BPAfterTransactionEvent event = new BPAfterTransactionEvent(
-                p, type, getBankBalance(p), BankPlus.INSTANCE().getVaultEconomy().getBalance(p), amount, originBank.getIdentifier()
-        );
-        BPUtils.callEvent(event);
+                p, type, getBankBalance(p), BankPlus.INSTANCE().getVaultEconomy().getBalance(p), amount,
+                originBank.getIdentifier());
+        Bukkit.getPluginManager().callEvent(event);
     }
 
     /**
@@ -703,7 +869,8 @@ public class BPEconomy {
      * @return true if the transaction is allowed, false otherwise.
      */
     private boolean startAndCheckOperationAllowed(OfflinePlayer p) {
-        if ((p.isOnline() && !isPlayerLoaded(p)) || operations.contains(p.getUniqueId())) return false;
+        if ((p.isOnline() && !isPlayerLoaded(p)) || operations.contains(p.getUniqueId()))
+            return false;
 
         operations.add(p.getUniqueId());
         return true;
@@ -716,6 +883,35 @@ public class BPEconomy {
      */
     private void endOperation(OfflinePlayer p) {
         operations.remove(p.getUniqueId());
+    }
+
+    private <T> CompletableFuture<T> runSync(Supplier<T> supplier) {
+        CompletableFuture<T> future = new CompletableFuture<>();
+        Runnable task = () -> {
+            try {
+                future.complete(supplier.get());
+            } catch (Throwable t) {
+                future.completeExceptionally(t);
+            }
+        };
+
+        if (Bukkit.isPrimaryThread())
+            task.run();
+        else
+            Bukkit.getScheduler().runTask(BankPlus.INSTANCE(), task);
+        return future;
+    }
+
+    private <T> CompletableFuture<T> runAsync(Supplier<T> supplier) {
+        CompletableFuture<T> future = new CompletableFuture<>();
+        Bukkit.getScheduler().runTaskAsynchronously(BankPlus.INSTANCE(), () -> {
+            try {
+                future.complete(supplier.get());
+            } catch (Throwable t) {
+                future.completeExceptionally(t);
+            }
+        });
+        return future;
     }
 
     private static class Holder {

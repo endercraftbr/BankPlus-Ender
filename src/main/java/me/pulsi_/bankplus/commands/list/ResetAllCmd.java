@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 public class ResetAllCmd extends BPCommand {
 
@@ -105,23 +106,28 @@ public class ResetAllCmd extends BPCommand {
     private void resetAll(List<OfflinePlayer> offlinePlayers, String mode) {
         List<OfflinePlayer> copy = new ArrayList<>(offlinePlayers);
         List<BPEconomy> economies = BPEconomy.list();
+        List<CompletableFuture<?>> tasks = new ArrayList<>();
 
         for (int i = 0; i < 50; i++) {
-            if (copy.isEmpty()) {
-                EconomyUtils.saveEveryone(true);
-                return;
-            }
+            if (copy.isEmpty())
+                break;
             OfflinePlayer p = copy.removeFirst();
 
             if (mode.equalsIgnoreCase("maintain")) vaultEconomy.depositPlayer(p, BPEconomy.getBankBalancesSum(p).doubleValue());
 
             for (BPEconomy economy : economies) {
-                economy.setBankBalance(p, BigDecimal.ZERO);
-                economy.setDebt(p, BigDecimal.ZERO);
-                economy.setBankLevel(p, 1);
+                tasks.add(economy.setBankBalance(p, BigDecimal.ZERO));
+                tasks.add(economy.setDebt(p, BigDecimal.ZERO));
+                tasks.add(economy.setBankLevel(p, 1));
             }
         }
 
-        Bukkit.getScheduler().runTaskLater(BankPlus.INSTANCE(), () -> resetAll(copy, mode), 1);
+        CompletableFuture.allOf(tasks.toArray(new CompletableFuture[0])).thenRun(() -> Bukkit.getScheduler().runTask(BankPlus.INSTANCE(), () -> {
+            if (copy.isEmpty()) {
+                EconomyUtils.saveEveryone(true);
+                return;
+            }
+            Bukkit.getScheduler().runTaskLater(BankPlus.INSTANCE(), () -> resetAll(copy, mode), 1);
+        }));
     }
 }

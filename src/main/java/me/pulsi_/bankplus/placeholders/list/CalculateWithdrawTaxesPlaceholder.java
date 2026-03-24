@@ -32,7 +32,7 @@ public class CalculateWithdrawTaxesPlaceholder extends BPPlaceholder {
             }
 
             try {
-                amount = new BigDecimal(number.replace("%", ""));
+                amount = new BigDecimal(getRawNumber(number));
             } catch (NumberFormatException e) {
                 return "Invalid Number!";
             }
@@ -53,7 +53,7 @@ public class CalculateWithdrawTaxesPlaceholder extends BPPlaceholder {
             }
 
             try {
-                amount = new BigDecimal(number.replace("%", ""));
+                amount = new BigDecimal(getRawNumber(number));
             } catch (NumberFormatException e) {
                 return "Invalid Number!";
             }
@@ -62,5 +62,21 @@ public class CalculateWithdrawTaxesPlaceholder extends BPPlaceholder {
             taxes = percentageBalance.multiply(ConfigValues.getWithdrawTaxes().divide(BigDecimal.valueOf(100)));
         }
         return getFormat(identifier, taxes);
+    }
+
+    private String getRawNumber(String value) {
+        String number = value;
+
+        number = number.replace("_formatted_long", "");
+        number = number.replace("_formatted", "");
+        number = number.replace("_long", "");
+
+        int extra = number.indexOf('_');
+        if (extra >= 0) number = number.substring(0, extra);
+
+        int bankTarget = number.indexOf('{');
+        if (bankTarget >= 0) number = number.substring(0, bankTarget);
+
+        return number.replace("%", "");
     }
 }

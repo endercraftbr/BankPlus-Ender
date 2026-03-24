@@ -94,27 +94,31 @@ public class LoanUtils {
             loan.setReceiver(sender);
         }
 
-        loan.getSenderBank().getBankEconomy().removeBankBalance(sender, amount, TransactionType.LOAN); // Already checked that the amount isn't > than the balance.
-
-        Bank receiverBank = loan.getReceiverBank();
-        BPEconomy receiverBankEconomy = receiverBank.getBankEconomy();
-        BigDecimal receiverCapacity = BankUtils.getCapacity(receiverBank, receiver), receiverBalance = receiverBankEconomy.getBankBalance(receiver);
-        // If the bank is full, instead of loosing money they will be added to the vault balance
-        if (receiverBalance.add(amount).compareTo(receiverCapacity) >= 0 && receiverCapacity.compareTo(BigDecimal.ZERO) > 0) {
-            receiverBankEconomy.setBankBalance(receiver, receiverCapacity, TransactionType.LOAN);
-            BigDecimal extra = amount.subtract(receiverCapacity.subtract(receiverBalance));
-
-            BankPlus.INSTANCE().getVaultEconomy().depositPlayer(receiver, extra.doubleValue());
-            List<String> replacers = BPUtils.placeValues(sender, amount);
-            replacers.addAll(BPUtils.placeValues(extra, "extra"));
-            BPMessages.sendIdentifier(receiver, "Received-Loan-Full", replacers);
-        } else {
-            receiverBankEconomy.addBankBalance(receiver, amount, TransactionType.LOAN);
-            BPMessages.sendIdentifier(receiver, "Received-Loan", BPUtils.placeValues(sender, amount));
-        }
-        BPMessages.sendIdentifier(sender, "Given-Loan", BPUtils.placeValues(receiver, amount));
-
-        BPLoanRegistry.registerLoan(loan);
+        final Player finalSender = sender;
+        final Player finalReceiver = receiver;
+        final BigDecimal finalAmount = amount;
+        loan.getSenderBank().getBankEconomy().removeBankBalance(finalSender, finalAmount, TransactionType.LOAN).thenAccept(ignored -> {
+            Bank receiverBank = loan.getReceiverBank();
+            BPEconomy receiverBankEconomy = receiverBank.getBankEconomy();
+            BigDecimal receiverCapacity = BankUtils.getCapacity(receiverBank, finalReceiver), receiverBalance = receiverBankEconomy.getBankBalance(finalReceiver);
+            if (receiverBalance.add(finalAmount).compareTo(receiverCapacity) >= 0 && receiverCapacity.compareTo(BigDecimal.ZERO) > 0) {
+                receiverBankEconomy.setBankBalance(finalReceiver, receiverCapacity, TransactionType.LOAN).thenAccept(setValue -> {
+                    BigDecimal extra = finalAmount.subtract(receiverCapacity.subtract(receiverBalance));
+                    BankPlus.INSTANCE().getVaultEconomy().depositPlayer(finalReceiver, extra.doubleValue());
+                    List<String> replacers = BPUtils.placeValues(finalSender, finalAmount);
+                    replacers.addAll(BPUtils.placeValues(extra, "extra"));
+                    BPMessages.sendIdentifier(finalReceiver, "Received-Loan-Full", replacers);
+                    BPMessages.sendIdentifier(finalSender, "Given-Loan", BPUtils.placeValues(finalReceiver, finalAmount));
+                    BPLoanRegistry.registerLoan(loan);
+                });
+            } else {
+                receiverBankEconomy.addBankBalance(finalReceiver, finalAmount, TransactionType.LOAN).thenAccept(added -> {
+                    BPMessages.sendIdentifier(finalReceiver, "Received-Loan", BPUtils.placeValues(finalSender, finalAmount));
+                    BPMessages.sendIdentifier(finalSender, "Given-Loan", BPUtils.placeValues(finalReceiver, finalAmount));
+                    BPLoanRegistry.registerLoan(loan);
+                });
+            }
+        }); // Already checked that the amount isn't > than the balance.
     }
 
     /**
@@ -177,22 +181,26 @@ public class LoanUtils {
                 return;
             }
 
+        final BigDecimal finalAmount = amount;
+        final BigDecimal finalReceiverBalance = receiverBalance;
+        final BigDecimal finalReceiverCapacity = receiverCapacity;
         // If the bank is full, instead of loosing money they will be added to the vault balance
-        if (receiverBalance.add(amount).compareTo(receiverCapacity) >= 0 && receiverCapacity.compareTo(BigDecimal.ZERO) > 0) {
-            bankSenderEconomy.setBankBalance(receiver, receiverCapacity, TransactionType.LOAN);
-            BigDecimal extra = amount.subtract(receiverCapacity.subtract(receiverBalance));
+        if (finalReceiverBalance.add(finalAmount).compareTo(finalReceiverCapacity) >= 0 && finalReceiverCapacity.compareTo(BigDecimal.ZERO) > 0) {
+            bankSenderEconomy.setBankBalance(receiver, receiverCapacity, TransactionType.LOAN).thenAccept(setValue -> {
+                BigDecimal extra = finalAmount.subtract(finalReceiverCapacity.subtract(finalReceiverBalance));
+                BankPlus.INSTANCE().getVaultEconomy().depositPlayer(receiver, extra.doubleValue());
 
-            BankPlus.INSTANCE().getVaultEconomy().depositPlayer(receiver, extra.doubleValue());
-
-            List<String> replacers = BPUtils.placeValues(bankSender.getIdentifier(), amount);
-            replacers.addAll(BPUtils.placeValues(extra, "extra"));
-            BPMessages.sendIdentifier(receiver, "Received-Loan-Full-Bank", replacers);
+                List<String> replacers = BPUtils.placeValues(bankSender.getIdentifier(), finalAmount);
+                replacers.addAll(BPUtils.placeValues(extra, "extra"));
+                BPMessages.sendIdentifier(receiver, "Received-Loan-Full-Bank", replacers);
+                BPLoanRegistry.registerLoan(loan);
+            });
         } else {
-            bankSenderEconomy.addBankBalance(receiver, amount, TransactionType.LOAN);
-            BPMessages.sendIdentifier(receiver, "Received-Loan-Bank", BPUtils.placeValues(bankSender.getIdentifier(), amount));
+            bankSenderEconomy.addBankBalance(receiver, finalAmount, TransactionType.LOAN).thenAccept(added -> {
+                BPMessages.sendIdentifier(receiver, "Received-Loan-Bank", BPUtils.placeValues(bankSender.getIdentifier(), finalAmount));
+                BPLoanRegistry.registerLoan(loan);
+            });
         }
-
-        BPLoanRegistry.registerLoan(loan);
     }
 
     /**

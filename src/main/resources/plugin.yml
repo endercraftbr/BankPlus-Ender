@@ -14,7 +14,7 @@ softdepend:
 load: POSTWORLD
 commands:
   bankplus:
-    aliases: [bankp, bank, bp]
+    aliases: [bankp, bank, bp, banco]
 
   banktop:
     aliases: [btop]

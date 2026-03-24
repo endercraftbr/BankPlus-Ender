@@ -29,7 +29,7 @@ public class WithdrawCmd extends BPCommand {
 
     @Override
     public List<String> defaultUsage() {
-        return Collections.singletonList("%prefix% Usage: /bank deposit [amount/half/all] [bankName]");
+        return Collections.singletonList("%prefix% Usage: /bank sacar [amount/half/all] [bankName]");
     }
 
     @Override

@@ -29,20 +29,25 @@ public class PlayerServerListener implements Listener {
         Bukkit.getScheduler().runTaskAsynchronously(BankPlus.INSTANCE(), () -> {
             boolean wasRegistered = BPSQL.isRegistered(p, ConfigValues.getMainGuiName());
             if (!wasRegistered && ConfigValues.isNotifyingNewPlayer())
-                    BPLogger.Console.info("Successfully registered " + p.getName() + "!");
+                BPLogger.Console.info("Successfully registered " + p.getName() + "!");
 
             BPSQL.fillRecords(p);
 
             int loadDelay = ConfigValues.getLoadDelay();
-            if (loadDelay <= 0) PlayerRegistry.loadPlayer(p, wasRegistered);
-            else Bukkit.getScheduler().runTaskLater(BankPlus.INSTANCE(), () -> PlayerRegistry.loadPlayer(p, wasRegistered), loadDelay);
+            if (loadDelay <= 0)
+                PlayerRegistry.loadPlayer(p, wasRegistered);
+            else
+                Bukkit.getScheduler().runTaskLater(BankPlus.INSTANCE(),
+                        () -> PlayerRegistry.loadPlayer(p, wasRegistered), loadDelay);
 
-            if (!ConfigValues.isNotifyingOfflineInterest()) return;
+            if (!ConfigValues.isNotifyingOfflineInterest())
+                return;
 
             BigDecimal amount = BigDecimal.ZERO;
             for (BPEconomy economy : BPEconomy.list()) {
                 BigDecimal offlineInterest = BPSQL.getInterest(p, economy.getOriginBank().getIdentifier());
-                if (offlineInterest.compareTo(BigDecimal.ZERO) <= 0) continue;
+                if (offlineInterest.compareTo(BigDecimal.ZERO) <= 0)
+                    continue;
 
                 amount = amount.add(offlineInterest);
                 BPSQL.setInterest(p, economy.getOriginBank().getIdentifier(), BigDecimal.ZERO);
@@ -51,8 +56,8 @@ public class PlayerServerListener implements Listener {
             BigDecimal finalAmount = amount;
             String mess = BPMessages.applyMessagesPrefix(ConfigValues.getOfflineInterestMessage());
             if (finalAmount.compareTo(BigDecimal.ZERO) > 0)
-                Bukkit.getScheduler().runTaskLater(BankPlus.INSTANCE(), () ->
-                                BPMessages.sendMessage(p, mess, BPUtils.placeValues(finalAmount)),
+                Bukkit.getScheduler().runTaskLater(BankPlus.INSTANCE(),
+                        () -> BPMessages.sendMessage(p, mess, BPUtils.placeValues(finalAmount)),
                         ConfigValues.getNotifyOfflineInterestDelay() * 20L);
         });
     }
@@ -64,12 +69,18 @@ public class PlayerServerListener implements Listener {
         BPPlayer player = PlayerRegistry.get(p);
         if (player != null) {
             BukkitTask updating = player.getBankUpdatingTask();
-            if (updating != null) updating.cancel();
+            if (updating != null)
+                updating.cancel();
 
             player.setDepositing(false);
             player.setWithdrawing(false);
         }
 
-        if (ConfigValues.isSavingOnQuit()) EconomyUtils.savePlayer(p, true);
+        // Note: Unregister task removed due to Redis censing refactor
+
+        if (ConfigValues.isSavingOnQuit())
+            EconomyUtils.savePlayer(p, false);
+
+        PlayerRegistry.unloadPlayer(p);
     }
 }

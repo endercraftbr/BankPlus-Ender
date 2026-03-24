@@ -45,15 +45,17 @@ public class BPTransactionListener implements Listener {
         BigDecimal debt = economy.getDebt(p);
         if (debt.compareTo(BigDecimal.ZERO) <= 0) return;
 
-        BigDecimal removed = economy.removeBankBalance(p, debt, true);
-        if (removed.compareTo(BigDecimal.ZERO) <= 0) return;
+        economy.removeBankBalance(p, debt, true).thenCompose(removed -> {
+            if (removed.compareTo(BigDecimal.ZERO) <= 0) return java.util.concurrent.CompletableFuture.completedFuture(BigDecimal.ZERO);
 
-        BigDecimal newDebt = debt.subtract(removed);
-        economy.setDebt(p, newDebt);
-
-        List<String> replacers = BPUtils.placeValues(e.getTransactionAmount().min(debt));
-        replacers.addAll(BPUtils.placeValues(newDebt, "debt"));
-        BPMessages.sendIdentifier(Bukkit.getPlayer(p.getUniqueId()), "Debt-Money-Taken", replacers);
+            BigDecimal newDebt = debt.subtract(removed);
+            return economy.setDebt(p, newDebt).thenApply(updatedDebt -> {
+                List<String> replacers = BPUtils.placeValues(e.getTransactionAmount().min(debt));
+                replacers.addAll(BPUtils.placeValues(updatedDebt, "debt"));
+                BPMessages.sendIdentifier(Bukkit.getPlayer(p.getUniqueId()), "Debt-Money-Taken", replacers);
+                return updatedDebt;
+            });
+        });
     }
 
     private void log(BPAfterTransactionEvent e) {

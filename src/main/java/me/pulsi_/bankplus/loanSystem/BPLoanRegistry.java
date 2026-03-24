@@ -199,34 +199,39 @@ public class BPLoanRegistry {
 
         // Means that the loan has been requested from a player to another player, so we need to give back the money.
         // If the sender == null, means that the loan has been requested from a player to a bank, so we just remove the money to the player receiver.
+        java.util.concurrent.CompletableFuture<BigDecimal> senderStep = java.util.concurrent.CompletableFuture.completedFuture(BigDecimal.ZERO);
         if (!isBankToPlayer) {
-            // Add back a part of the amount to the sender of the loan.
-            BigDecimal addedToSender = senderBank.getBankEconomy().addBankBalance(sender, currentTaskAmount, TransactionType.LOAN), extra = currentTaskAmount.subtract(addedToSender);
-            if (extra.compareTo(BigDecimal.ZERO) <= 0) BPMessages.sendIdentifier(sender.getPlayer(), "Loan-Payback", BPUtils.placeValues(receiver, addedToSender));
-            else {
-                List<String> replacers = BPUtils.placeValues(currentTaskAmount);
-                replacers.addAll(BPUtils.placeValues(receiver, extra, "extra"));
-                BPMessages.sendIdentifier(sender.getPlayer(), "Loan-Payback-Full", replacers);
-                BankPlus.INSTANCE().getVaultEconomy().depositPlayer(sender, extra.doubleValue());
-            }
+            senderStep = senderBank.getBankEconomy().addBankBalance(sender, currentTaskAmount, TransactionType.LOAN).thenApply(addedToSender -> {
+                BigDecimal extra = currentTaskAmount.subtract(addedToSender);
+                if (extra.compareTo(BigDecimal.ZERO) <= 0) BPMessages.sendIdentifier(sender.getPlayer(), "Loan-Payback", BPUtils.placeValues(receiver, addedToSender));
+                else {
+                    List<String> replacers = BPUtils.placeValues(currentTaskAmount);
+                    replacers.addAll(BPUtils.placeValues(receiver, extra, "extra"));
+                    BPMessages.sendIdentifier(sender.getPlayer(), "Loan-Payback-Full", replacers);
+                    BankPlus.INSTANCE().getVaultEconomy().depositPlayer(sender, extra.doubleValue());
+                }
+                return addedToSender;
+            });
         }
 
-        // Remove a part of the amount from the receiver of the loan.
         BPEconomy receiverBankEconomy = receiverBank.getBankEconomy();
-        BigDecimal removedToReceiver = receiverBankEconomy.removeBankBalance(receiver, currentTaskAmount, TransactionType.LOAN), debt = currentTaskAmount.subtract(removedToReceiver);
-        if (debt.doubleValue() <= 0D) {
-            if (isBankToPlayer) BPMessages.sendIdentifier(receiver.getPlayer(), "Loan-Returned-Bank", BPUtils.placeValues(loan.getRequestedBank().getIdentifier(), currentTaskAmount));
-            else BPMessages.sendIdentifier(receiver.getPlayer(), "Loan-Returned", BPUtils.placeValues(sender, currentTaskAmount));
-        } else {
-            BigDecimal newDebt = receiverBankEconomy.getDebt(receiver).add(debt);
-            if (isBankToPlayer) BPMessages.sendIdentifier(receiver.getPlayer(), "Loan-Returned-Debt-Bank", BPUtils.placeValues(loan.getRequestedBank().getIdentifier(), newDebt));
-            else BPMessages.sendIdentifier(receiver.getPlayer(), "Loan-Returned-Debt", BPUtils.placeValues(sender, newDebt));
-            receiverBankEconomy.setDebt(receiver, newDebt);
-        }
+        senderStep.thenCompose(ignored -> receiverBankEconomy.removeBankBalance(receiver, currentTaskAmount, TransactionType.LOAN))
+                .thenCompose(removedToReceiver -> {
+                    BigDecimal debt = currentTaskAmount.subtract(removedToReceiver);
+                    if (debt.doubleValue() <= 0D) {
+                        if (isBankToPlayer) BPMessages.sendIdentifier(receiver.getPlayer(), "Loan-Returned-Bank", BPUtils.placeValues(loan.getRequestedBank().getIdentifier(), currentTaskAmount));
+                        else BPMessages.sendIdentifier(receiver.getPlayer(), "Loan-Returned", BPUtils.placeValues(sender, currentTaskAmount));
+                        return java.util.concurrent.CompletableFuture.completedFuture(BigDecimal.ZERO);
+                    }
 
-        // Was the loan at his final instalment?
-        if (loan.getInstalmentsPoint() >= instalments) loans.remove(loan);
-        else loan.setTask(Bukkit.getScheduler().runTaskLater(BankPlus.INSTANCE(), () -> advanceReturningTask(loan), ConfigValues.getLoanDelay()));
+                    BigDecimal newDebt = receiverBankEconomy.getDebt(receiver).add(debt);
+                    if (isBankToPlayer) BPMessages.sendIdentifier(receiver.getPlayer(), "Loan-Returned-Debt-Bank", BPUtils.placeValues(loan.getRequestedBank().getIdentifier(), newDebt));
+                    else BPMessages.sendIdentifier(receiver.getPlayer(), "Loan-Returned-Debt", BPUtils.placeValues(sender, newDebt));
+                    return receiverBankEconomy.setDebt(receiver, newDebt);
+                }).thenRun(() -> {
+                    if (loan.getInstalmentsPoint() >= instalments) loans.remove(loan);
+                    else loan.setTask(Bukkit.getScheduler().runTaskLater(BankPlus.INSTANCE(), () -> advanceReturningTask(loan), ConfigValues.getLoanDelay()));
+                });
     }
 
     public static class LoanRequest {

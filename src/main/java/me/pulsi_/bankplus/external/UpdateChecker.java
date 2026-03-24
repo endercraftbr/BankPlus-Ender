@@ -15,7 +15,8 @@ public class UpdateChecker implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
-        if (!ConfigValues.isUpdateCheckerEnabled() || (!p.isOp() && !p.hasPermission("bankplus.notify"))) return;
+        if (!ConfigValues.isUpdateCheckerEnabled() || (!p.isOp() && !p.hasPermission("bankplus.notify")))
+            return;
 
         String message;
         if (!BankPlus.INSTANCE().isUpdated())
@@ -23,10 +24,8 @@ public class UpdateChecker implements Listener {
                     "<hover:show_text:'<aqua>Click to download it!'>" +
                     "<click:open_url:https://www.spigotmc.org/resources/%E2%9C%A8-bankplus-%E2%9C%A8.93130/>" +
                     "<aqua>[INFO]";
-        else if (BankPlus.isAlphaVersion())
-            message = BPChat.PREFIX + " <aqua>You are using an alpha " +
-                    "version of the plugin, if you find any bug make sure to report it in my discord server. Thanks! :)";
-        else message = null;
+        else
+            message = null;
 
         if (message != null)
             Bukkit.getScheduler().runTaskLater(BankPlus.INSTANCE(), () -> {

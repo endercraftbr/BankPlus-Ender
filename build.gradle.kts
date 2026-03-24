@@ -1,4 +1,7 @@
-plugins { java }
+plugins {
+    java
+    id("com.gradleup.shadow") version "8.3.3"
+}
 
 group = "me.pulsi_"
 version = "6.5-Alpha3"
@@ -34,7 +37,7 @@ dependencies {
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
     compileOnly("com.github.MilkBowl:VaultAPI:1.7.1")
     compileOnly("me.clip:placeholderapi:2.11.6")
-    implementation(
+    compileOnly(
         fileTree(
             mapOf(
                 "dir" to "libs",
@@ -43,12 +46,15 @@ dependencies {
         )
     ) // CMI-Api: 9.7.4.1 (https://github.com/Zrips/CMI-API/releases)
 
-    implementation("net.essentialsx:EssentialsX:2.21.0") {
+    compileOnly("net.essentialsx:EssentialsX:2.21.0") {
         // It is requesting spigot api, but it goes in conflict with paper api.
         exclude("org.spigotmc")
     }
 
     implementation("org.xerial:sqlite-jdbc:3.46.0.0")
+    implementation("com.zaxxer:HikariCP:5.1.0")
+    implementation("redis.clients:jedis:5.2.0")
+    implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")
 }
 
 val targetJavaVersion = 21
@@ -76,4 +82,16 @@ tasks.processResources {
     filesMatching("plugin.yml") {
         expand(props)
     }
+}
+
+tasks.shadowJar {
+    relocate("com.zaxxer.hikari", "me.pulsi_.bankplus.utils.libs.hikari")
+    relocate("com.github.benmanes.caffeine", "me.pulsi_.bankplus.utils.libs.caffeine")
+    relocate("redis", "me.pulsi_.bankplus.utils.libs.redis")
+    relocate("org.apache.commons.pool2", "me.pulsi_.bankplus.utils.libs.commonspool2")
+    
+    // It's also a good practice to relocate slf4j to avoid conflicts
+    relocate("org.slf4j", "me.pulsi_.bankplus.utils.libs.slf4j")
+    
+    archiveFileName.set("BankPlus-${project.version}.jar")
 }

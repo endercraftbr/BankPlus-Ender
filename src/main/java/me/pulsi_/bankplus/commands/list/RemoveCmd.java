@@ -84,11 +84,11 @@ public class RemoveCmd extends BPCommand {
         return new BPCmdExecution() {
             @Override
             public void execute() {
-                BigDecimal removed = bank.getBankEconomy().removeBankBalance(target, new BigDecimal(amount));
-
-                if (isSilent(args)) return;
-                if (removed.compareTo(BigDecimal.ZERO) <= 0) BPMessages.sendIdentifier(s, "Bank-Empty", "%player%$" + target.getName());
-                else BPMessages.sendIdentifier(s, "Remove-Message", BPUtils.placeValues(target, removed));
+                bank.getBankEconomy().removeBankBalance(target, new BigDecimal(amount)).thenAccept(removed -> {
+                    if (isSilent(args)) return;
+                    if (removed.compareTo(BigDecimal.ZERO) <= 0) BPMessages.sendIdentifier(s, "Bank-Empty", "%player%$" + target.getName());
+                    else BPMessages.sendIdentifier(s, "Remove-Message", BPUtils.placeValues(target, removed));
+                });
             }
         };
     }

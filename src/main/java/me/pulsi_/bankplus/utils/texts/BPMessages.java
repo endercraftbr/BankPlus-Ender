@@ -24,24 +24,26 @@ public class BPMessages {
     /**
      * Send the desired message to the specified receiver.
      *
-     * @param receiver   The receiver (Player or CommandSender).
-     * @param text The text.
+     * @param receiver The receiver (Player or CommandSender).
+     * @param text     The text.
      */
     public static void sendMessage(Object receiver, String text) {
-        sendMessage(receiver, text, null);
+        sendMessage(receiver, text, (Object[]) null);
     }
 
     /**
      * Send the desired message to the specified receiver.
      *
-     * @param receiver   The receiver (Player or CommandSender).
-     * @param text The text.
-     * @param replacers  A list of possible replacements.
+     * @param receiver  The receiver (Player or CommandSender).
+     * @param text      The text.
+     * @param replacers A list of possible replacements.
      */
     public static void sendMessage(Object receiver, String text, Object... replacers) {
-        if (receiver == null || text == null || text.isEmpty()) return;
+        if (receiver == null || text == null || text.isEmpty())
+            return;
 
-        for (String message : getReplacedMessages(text, false, replacers)) send(receiver, message);
+        for (String message : getReplacedMessages(text, false, replacers))
+            send(receiver, message);
     }
 
     /**
@@ -51,7 +53,7 @@ public class BPMessages {
      * @param identifier The identifier of the message.
      */
     public static void sendIdentifier(Object receiver, String identifier) {
-        sendIdentifier(receiver, identifier, null);
+        sendIdentifier(receiver, identifier, (Object[]) null);
     }
 
     /**
@@ -62,21 +64,23 @@ public class BPMessages {
      * @param replacers  A list of possible replacements.
      */
     public static void sendIdentifier(Object receiver, String identifier, Object... replacers) {
-        if (receiver == null || identifier == null || identifier.isEmpty()) return;
+        if (receiver == null || identifier == null || identifier.isEmpty())
+            return;
 
         if (alertMissingMessages && !messages.containsKey(identifier)) {
-                sendMessage(
-                        receiver,
-                        "%prefix% <red>The message \"" + identifier + "\" is missing in the messages file!"
-                );
+            sendMessage(
+                    receiver,
+                    "%prefix% <red>The message \"" + identifier + "\" is missing in the messages file!");
             return;
         }
 
-        for (String message : getReplacedMessages(identifier, true, replacers)) send(receiver, message);
+        for (String message : getReplacedMessages(identifier, true, replacers))
+            send(receiver, message);
     }
 
     /**
-     * Get a list of all messages from the identifier, with all the replacement applied.
+     * Get a list of all messages from the identifier, with all the replacement
+     * applied.
      * The replacer format is: [oldValue$newValue]
      *
      * @param identifier       The message identifier.
@@ -86,22 +90,28 @@ public class BPMessages {
      */
     public static List<String> getReplacedMessages(String identifier, boolean searchInMessages, Object... replacers) {
         List<String> messagesToSend = new ArrayList<>();
-        if (searchInMessages) messagesToSend.addAll(messages.get(identifier));
-        else messagesToSend.add(DEFAULT_GRADIENT + identifier);
+        if (searchInMessages)
+            messagesToSend.addAll(messages.get(identifier));
+        else
+            messagesToSend.add(DEFAULT_GRADIENT + identifier);
 
         List<String> finalMessages = new ArrayList<>();
         for (String message : messagesToSend) {
             if (replacers != null) {
                 for (Object object : replacers) {
-                    if (object == null) continue;
+                    if (object == null)
+                        continue;
                     List<String> possibleReplacers = new ArrayList<>();
 
-                    if (!(object instanceof Collection)) possibleReplacers.add(object.toString());
-                    else for (Object collectionObject : ((Collection<?>) object).toArray())
-                        possibleReplacers.add(collectionObject.toString());
+                    if (!(object instanceof Collection))
+                        possibleReplacers.add(object.toString());
+                    else
+                        for (Object collectionObject : ((Collection<?>) object).toArray())
+                            possibleReplacers.add(collectionObject.toString());
 
                     for (String replacer : possibleReplacers) {
-                        if (!replacer.contains("$")) continue;
+                        if (!replacer.contains("$"))
+                            continue;
 
                         String[] split = replacer.split("\\$");
                         String target = split[0], replacement = split[1];
@@ -109,7 +119,8 @@ public class BPMessages {
                     }
                 }
             }
-            if (!message.isEmpty()) finalMessages.add(message);
+            if (!message.isEmpty())
+                finalMessages.add(message);
         }
         return finalMessages;
     }
@@ -123,13 +134,15 @@ public class BPMessages {
 
             if (configMessages.isEmpty()) {
                 String singleMessage = config.getString(identifier);
-                if (singleMessage != null && !singleMessage.isEmpty()) configMessages.add(singleMessage);
+                if (singleMessage != null && !singleMessage.isEmpty())
+                    configMessages.add(singleMessage);
             }
 
             messages.put(identifier, configMessages);
         }
 
-        if (!messages.containsKey("Prefix")) messagesPrefix = BPChat.PREFIX;
+        if (!messages.containsKey("Prefix"))
+            messagesPrefix = BPChat.PREFIX;
         else {
             List<String> prefixes = messages.get("Prefix");
             messagesPrefix = prefixes.isEmpty() ? BPChat.PREFIX : prefixes.getFirst();
@@ -160,7 +173,8 @@ public class BPMessages {
             return;
         }
 
-        BPLogger.Console.error("Could not send message because receiver is neither a Player or CommandSender: " + receiver.toString());
+        BPLogger.Console.error(
+                "Could not send message because receiver is neither a Player or CommandSender: " + receiver.toString());
     }
 
     /**

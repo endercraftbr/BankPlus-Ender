@@ -27,6 +27,7 @@ import me.pulsi_.bankplus.values.MessageValues;
 import me.pulsi_.bankplus.values.MultipleBanksValues;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.PluginManager;
+import org.bukkit.scheduler.BukkitTask;
 
 public class BPData {
 
@@ -100,8 +101,15 @@ public class BPData {
             if (ConfigValues.isMySqlEnabled()) BPSQL.MySQL.connect();
             else BPSQL.SQLite.connect();
 
-            // Do this check to avoid restarting the saving interval if another one is finishing.
-            if (!BPTaskManager.contains(BPTaskManager.MONEY_SAVING_TASK)) EconomyUtils.restartSavingInterval();
+            // In multi-instance mode all balances are persisted through atomic SQL transactions.
+            if (ConfigValues.isMultiInstanceEnabled()) {
+                BukkitTask task = BPTaskManager.removeTask(BPTaskManager.MONEY_SAVING_TASK);
+                if (task != null)
+                    task.cancel();
+            } else if (!BPTaskManager.contains(BPTaskManager.MONEY_SAVING_TASK)) {
+                // Do this check to avoid restarting the saving interval if another one is finishing.
+                EconomyUtils.restartSavingInterval();
+            }
 
             Bukkit.getOnlinePlayers().forEach(p -> {
                 BPPlayer player = PlayerRegistry.get(p);

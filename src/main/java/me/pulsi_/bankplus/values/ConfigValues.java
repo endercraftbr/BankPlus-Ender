@@ -70,6 +70,13 @@ public class ConfigValues extends ValueLoader {
     private static boolean guiModuleEnabled;
     private static boolean givingInterestOnVaultBalance;
     private static boolean loanCheckEnoughMoney;
+    private static boolean multiInstanceEnabled;
+    private static boolean multiInstanceMaster;
+    private static String multiInstanceNode;
+    private static boolean redisEnabled;
+    private static String redisHost;
+    private static int redisPort;
+    private static String redisPassword;
     private static BigDecimal loanMaxAmount, loanInterest;
     private static int loanDelay, loanInstalments, loanAcceptTime, loadDelay;
 
@@ -144,7 +151,8 @@ public class ConfigValues extends ValueLoader {
         maxDecimalsAmount = config.getInt("General-Settings.Max-Decimals-Amount");
         bankTopSize = config.getInt("BankTop.Size");
         chatExitTime = config.getInt("General-Settings.Chat-Exit-Time");
-        showingHelpWhenNoBanksAvailable = config.getBoolean("General-Settings.Show-Help-Message-When-No-Available-Banks");
+        showingHelpWhenNoBanksAvailable = config
+                .getBoolean("General-Settings.Show-Help-Message-When-No-Available-Banks");
         openingPermissionsNeeded = config.getBoolean("General-Settings.Need-Open-Permission-To-Open");
         reopeningBankAfterChat = config.getBoolean("General-Settings.Reopen-Bank-After-Chat");
         notifyingOfflineInterest = config.getBoolean("General-Settings.Offline-Interest-Earned-Message.Enabled");
@@ -182,6 +190,15 @@ public class ConfigValues extends ValueLoader {
         loanInstalments = config.getInt("Loan-Settings.Installments");
         loanAcceptTime = config.getInt("Loan-Settings.Accept-Time");
         loanDelay = config.getInt("Loan-Settings.Delay");
+
+        redisEnabled = config.getBoolean("General-Settings.Redis.Enabled", false);
+        redisHost = config.getString("General-Settings.Redis.Host", "localhost");
+        redisPort = config.getInt("General-Settings.Redis.Port", 6379);
+        redisPassword = config.getString("General-Settings.Redis.Password", "");
+
+        multiInstanceEnabled = config.getBoolean("General-Settings.Multi-Instance.Enabled", false);
+        multiInstanceNode = config.getString("General-Settings.Multi-Instance.Instance-ID", "Instance-1");
+        multiInstanceMaster = config.getBoolean("General-Settings.Multi-Instance.Is-Master", false);
     }
 
     public static List<String> getWorldsBlacklist() {
@@ -540,7 +557,9 @@ public class ConfigValues extends ValueLoader {
         return usingEssentialsXAFK;
     }
 
-    public static boolean isUsingCmiAfk() { return usingCmiAfk;}
+    public static boolean isUsingCmiAfk() {
+        return usingCmiAfk;
+    }
 
     public static boolean isUsingBankBalanceToUpgrade() {
         return usingBankBalanceToUpgrade;
@@ -600,5 +619,33 @@ public class ConfigValues extends ValueLoader {
 
     public static int getLoadDelay() {
         return loadDelay;
+    }
+
+    public static boolean isMultiInstanceEnabled() {
+        return multiInstanceEnabled;
+    }
+
+    public static boolean isMultiInstanceMaster() {
+        return multiInstanceMaster;
+    }
+
+    public static String getMultiInstanceNode() {
+        return multiInstanceNode;
+    }
+
+    public static boolean isRedisEnabled() {
+        return redisEnabled;
+    }
+
+    public static String getRedisHost() {
+        return redisHost;
+    }
+
+    public static int getRedisPort() {
+        return redisPort;
+    }
+
+    public static String getRedisPassword() {
+        return redisPassword;
     }
 }

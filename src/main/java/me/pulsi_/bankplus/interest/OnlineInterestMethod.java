@@ -17,6 +17,7 @@ import org.bukkit.entity.Player;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 public class OnlineInterestMethod extends BPInterest.InterestMethod {
 
@@ -41,7 +42,7 @@ public class OnlineInterestMethod extends BPInterest.InterestMethod {
         // If AFK system is enabled and AFK players do not receive interest, return.
         if (ConfigValues.isIgnoringAfkPlayers() && isAfk) return;
 
-        BigDecimal interestAmount = BigDecimal.ZERO;
+        List<CompletableFuture<BigDecimal>> tasks = new ArrayList<>();
         boolean interestToVault = ConfigValues.isGivingInterestOnVaultBalance();
 
         for (Bank bank : availableBanks) {
@@ -53,31 +54,41 @@ public class OnlineInterestMethod extends BPInterest.InterestMethod {
             BigDecimal maxAmount = BankUtils.getMaxInterestAmount(bank, p); // Max interest amount.
             if (maxAmount.compareTo(BigDecimal.ZERO) > 0) interestMoney = interestMoney.min(maxAmount);
 
-            BigDecimal added = interestMoney;
-            if (!interestToVault) added = economy.addBankBalance(p, interestMoney, TransactionType.INTEREST);
-            else BankPlus.INSTANCE().getVaultEconomy().depositPlayer(p, interestMoney.doubleValue());
-
-            interestAmount = interestAmount.add(added);
+            if (!interestToVault) tasks.add(economy.addBankBalance(p, interestMoney, TransactionType.INTEREST));
+            else {
+                BankPlus.INSTANCE().getVaultEconomy().depositPlayer(p, interestMoney.doubleValue());
+                tasks.add(CompletableFuture.completedFuture(interestMoney));
+            }
         }
 
-        if (!MessageValues.isInterestBroadcastEnabled()) return;
-
-        BigDecimal skipAmount = ConfigValues.getInterestMessageSkipAmount();
-        if (skipAmount.compareTo(BigDecimal.ZERO) > 0 && skipAmount.compareTo(interestAmount) > 0) return;
-
-        if (availableBanks.size() > 1) BPMessages.sendMessage(p, MessageValues.getMultiInterestMoney(), BPUtils.placeValues(p, interestAmount));
-        else {
-            if (BankUtils.isFull(availableBanks.getFirst(), p) && !ConfigValues.isGivingInterestOnVaultBalance()) {
-                BPMessages.sendMessage(p, MessageValues.getInterestBankFull(), BPUtils.placeValues(p, interestAmount));
-                return;
+        CompletableFuture.allOf(tasks.toArray(new CompletableFuture[0])).thenRun(() -> {
+            BigDecimal interestAmount = BigDecimal.ZERO;
+            for (CompletableFuture<BigDecimal> task : tasks) {
+                try {
+                    interestAmount = interestAmount.add(task.join());
+                } catch (Exception ignored) {
+                }
             }
 
-            if (interestAmount.compareTo(BigDecimal.ZERO) <= 0) { // If interest earned is 0.
-                BPMessages.sendMessage(p, MessageValues.getInterestNoMoney(), BPUtils.placeValues(p, interestAmount));
-                return;
-            }
+            if (!MessageValues.isInterestBroadcastEnabled()) return;
 
-            BPMessages.sendMessage(p, MessageValues.getInterestMoney(), BPUtils.placeValues(p, interestAmount));
-        }
+            BigDecimal skipAmount = ConfigValues.getInterestMessageSkipAmount();
+            if (skipAmount.compareTo(BigDecimal.ZERO) > 0 && skipAmount.compareTo(interestAmount) > 0) return;
+
+            if (availableBanks.size() > 1) BPMessages.sendMessage(p, MessageValues.getMultiInterestMoney(), BPUtils.placeValues(p, interestAmount));
+            else {
+                if (BankUtils.isFull(availableBanks.getFirst(), p) && !ConfigValues.isGivingInterestOnVaultBalance()) {
+                    BPMessages.sendMessage(p, MessageValues.getInterestBankFull(), BPUtils.placeValues(p, interestAmount));
+                    return;
+                }
+
+                if (interestAmount.compareTo(BigDecimal.ZERO) <= 0) { // If interest earned is 0.
+                    BPMessages.sendMessage(p, MessageValues.getInterestNoMoney(), BPUtils.placeValues(p, interestAmount));
+                    return;
+                }
+
+                BPMessages.sendMessage(p, MessageValues.getInterestMoney(), BPUtils.placeValues(p, interestAmount));
+            }
+        });
     }
 }

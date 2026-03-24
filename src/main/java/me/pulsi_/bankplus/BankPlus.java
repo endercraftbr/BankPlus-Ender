@@ -35,6 +35,7 @@ public final class BankPlus extends JavaPlugin {
     private BPData bpData;
     private BPAFK BPAfk;
     private BPInterest interest;
+    private me.pulsi_.bankplus.redis.BPRedis bpRedis;
 
     private boolean isPlaceholderApiHooked = false, isEssentialsXHooked = false, isCmiHooked = false, isUpdated;
 
@@ -55,7 +56,9 @@ public final class BankPlus extends JavaPlugin {
         }
         if (!setupEconomy()) {
             if (tries < 4) {
-                BPLogger.Console.warn("BankPlus didn't find any economy plugin on this server, the plugin will re-search in 2 seconds. (" + tries + " try)");
+                BPLogger.Console.warn(
+                        "BankPlus didn't find any economy plugin on this server, the plugin will re-search in 2 seconds. ("
+                                + tries + " try)");
                 Bukkit.getScheduler().runTaskLater(this, this::onEnable, 40);
                 tries++;
                 return;
@@ -83,7 +86,8 @@ public final class BankPlus extends JavaPlugin {
         }
 
         RegisteredServiceProvider<Permission> rsp = getServer().getServicesManager().getRegistration(Permission.class);
-        if (rsp != null) perms = rsp.getProvider();
+        if (rsp != null)
+            perms = rsp.getProvider();
 
         bpData.setupPlugin();
 
@@ -104,11 +108,20 @@ public final class BankPlus extends JavaPlugin {
         }
 
         if (ConfigValues.isUpdateCheckerEnabled())
-            Bukkit.getScheduler().runTaskTimerAsynchronously(this, () -> isUpdated = isPluginUpdated(), 0, (8 * 1200) * 60 /*8 hours*/);
+            Bukkit.getScheduler().runTaskTimerAsynchronously(this, () -> isUpdated = isPluginUpdated(), 0,
+                    (8 * 1200) * 60 /* 8 hours */);
+
+        if (ConfigValues.isMultiInstanceEnabled() && ConfigValues.isRedisEnabled()) {
+            bpRedis = new me.pulsi_.bankplus.redis.BPRedis();
+            bpRedis.connect();
+        }
     }
 
     @Override
     public void onDisable() {
+        if (bpRedis != null) {
+            bpRedis.disconnect();
+        }
         bpData.shutdownPlugin();
     }
 
@@ -164,14 +177,20 @@ public final class BankPlus extends JavaPlugin {
         return interest;
     }
 
+    public me.pulsi_.bankplus.redis.BPRedis getRedisManager() {
+        return bpRedis;
+    }
+
     public BPPlaceholders getBpPlaceholders() {
         return bpPlaceholders;
     }
 
     private boolean setupEconomy() {
-        if (getServer().getPluginManager().getPlugin("Vault") == null) return false;
+        if (getServer().getPluginManager().getPlugin("Vault") == null)
+            return false;
         RegisteredServiceProvider<Economy> rsp = getServer().getServicesManager().getRegistration(Economy.class);
-        if (rsp == null) return false;
+        if (rsp == null)
+            return false;
         vaultEconomy = rsp.getProvider();
         return true;
     }
@@ -179,10 +198,10 @@ public final class BankPlus extends JavaPlugin {
     private boolean isPluginUpdated() {
         String newVersion = getDescription().getVersion();
         boolean updated = true;
-        try {
-            newVersion = new BufferedReader(new InputStreamReader(
-                    URI.create("https://api.spigotmc.org/legacy/update.php?resource=93130").toURL().openConnection().getInputStream()
-            )).readLine();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                URI.create("https://api.spigotmc.org/legacy/update.php?resource=93130").toURL().openConnection()
+                        .getInputStream()))) {
+            newVersion = reader.readLine();
 
             updated = actualVersion.equals(newVersion);
         } catch (Exception e) {
@@ -190,15 +209,18 @@ public final class BankPlus extends JavaPlugin {
         }
 
         if (isAlphaVersion() && !ConfigValues.isSilentInfoMessages())
-            BPLogger.Console.info("You are using an alpha version of the plugin, please report any bug or problem found in my discord!");
+            BPLogger.Console.info(
+                    "You are using an alpha version of the plugin, please report any bug or problem found in my discord!");
 
         if (updated) {
-            if (!ConfigValues.isSilentInfoMessages()) BPLogger.Console.info("The plugin is updated!");
+            if (!ConfigValues.isSilentInfoMessages())
+                BPLogger.Console.info("The plugin is updated!");
         } else {
             // Even if the info is disabled, notify when there is a new update
             // because it is important to keep users at the latest version.
             BPLogger.Console.info("New version of the plugin available! (v" + newVersion + ").");
-            BPLogger.Console.info("Please download the latest version here: https://www.spigotmc.org/resources/%E2%9C%A8-bankplus-%E2%9C%A8.93130/.");
+            BPLogger.Console.info(
+                    "Please download the latest version here: https://www.spigotmc.org/resources/%E2%9C%A8-bankplus-%E2%9C%A8.93130/.");
         }
         return updated;
     }

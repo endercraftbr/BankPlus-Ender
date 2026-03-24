@@ -492,15 +492,46 @@ public class BankUtils {
         BigDecimal cost = getLevelCost(bank, nextLevel);
         BPEconomy economy = bank.getBankEconomy();
 
-        if (ConfigValues.isUsingBankBalanceToUpgrade()) {
+        final boolean removeItemsSafely = canRemoveSafely;
+        Runnable completeUpgrade = () -> {
+            boolean removedRequiredItems = false;
+            if (isRemovingRequiredItems(bank, nextLevel) && removeItemsSafely) {
+                for (Bank.RequiredItem requiredItem : requiredItems) {
+                    removeRequiredItemAmount(p, requiredItem);
+                }
+                removedRequiredItems = true;
+            }
 
+            if (removedRequiredItems) p.updateInventory();
+
+            setLevel(bank, p, nextLevel);
+            BPMessages.sendIdentifier(p, "Bank-Upgraded");
+
+            if (!hasNextLevel(bank, nextLevel)) {
+                for (String line : MultipleBanksValues.getAutoBanksUnlocker()) {
+                    if (!line.contains(":")) continue;
+
+                    String[] parts = line.split(":");
+                    String name = parts[0];
+                    if (!name.equals(bank.getIdentifier())) continue;
+
+                    for (int i = 1; i < parts.length; i++) {
+                        String cmd = parts[i].replace("%player%", p.getName());
+                        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd);
+                    }
+                }
+            }
+        };
+
+        if (ConfigValues.isUsingBankBalanceToUpgrade()) {
             BigDecimal balance = economy.getBankBalance(p);
             if (balance.doubleValue() < cost.doubleValue()) {
                 BPMessages.sendIdentifier(p, "Insufficient-Money");
                 return;
             }
 
-            economy.removeBankBalance(p, cost);
+            economy.removeBankBalance(p, cost).thenRun(completeUpgrade);
+            return;
         } else {
 
             Economy vaultEconomy = BankPlus.INSTANCE().getVaultEconomy();
@@ -513,27 +544,7 @@ public class BankUtils {
 
             vaultEconomy.withdrawPlayer(p, cost.doubleValue());
         }
-
-        if (isRemovingRequiredItems(bank, nextLevel) && canRemoveSafely)
-            for (Bank.RequiredItem requiredItem : requiredItems) p.getInventory().removeItem(requiredItem.item);
-
-        setLevel(bank, p, nextLevel);
-        BPMessages.sendIdentifier(p, "Bank-Upgraded");
-
-        if (!hasNextLevel(bank, nextLevel)) {
-            for (String line : MultipleBanksValues.getAutoBanksUnlocker()) {
-                if (!line.contains(":")) continue;
-
-                String[] parts = line.split(":");
-                String name = parts[0];
-                if (!name.equals(bank.getIdentifier())) continue;
-
-                for (int i = 1; i < parts.length; i++) {
-                    String cmd = parts[i].replace("%player%", p.getName());
-                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd);
-                }
-            }
-        }
+        completeUpgrade.run();
     }
 
     /**
@@ -717,6 +728,34 @@ public class BankUtils {
             }
         }
         return requiredItem.item.getType().equals(itemToCheck.getType());
+    }
+
+    /**
+     * Remove exactly the required item amount from the player inventory.
+     * This method is called only after validating that enough items are present.
+     *
+     * @param p            The player whose inventory should be modified.
+     * @param requiredItem The required item definition to remove.
+     */
+    private static void removeRequiredItemAmount(Player p, Bank.RequiredItem requiredItem) {
+        int remaining = requiredItem.amount;
+        ItemStack[] contents = p.getInventory().getContents();
+
+        for (int slot = 0; slot < contents.length && remaining > 0; slot++) {
+            ItemStack item = contents[slot];
+            if (item == null || !isRequiredItem(requiredItem, item)) continue;
+
+            int stackAmount = item.getAmount();
+            if (stackAmount <= remaining) {
+                p.getInventory().setItem(slot, null);
+                remaining -= stackAmount;
+                continue;
+            }
+
+            item.setAmount(stackAmount - remaining);
+            p.getInventory().setItem(slot, item);
+            remaining = 0;
+        }
     }
 
     /**

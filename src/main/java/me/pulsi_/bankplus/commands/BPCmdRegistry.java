@@ -32,7 +32,7 @@ public class BPCmdRegistry {
         new AddCmd(commandsConfig, "add").register();
         new BalanceCmd(commandsConfig, "balance", "bal").register();
         new DebugCmd(commandsConfig, "debug").register();
-        new DepositCmd(commandsConfig, "deposit").register();
+        new DepositCmd(commandsConfig, "depositar", "d").register();
         new ForceDepositCmd(commandsConfig, "forceDeposit").register();
         new ForceOpenCmd(commandsConfig, "forceOpen").register();
         new ForceUpgradeCmd(commandsConfig, "forceUpgrade").register();
@@ -57,7 +57,7 @@ public class BPCmdRegistry {
         new UpdateBankTopCmd(commandsConfig, "updateBankTop").register();
         new UpgradeCmd(commandsConfig, "upgrade").register();
         new ViewCmd(commandsConfig, "view").register();
-        new WithdrawCmd(commandsConfig, "withdraw").register();
+        new WithdrawCmd(commandsConfig, "sacar", "s").register();
 
         try {
             commandsConfig.save(commandsFile);

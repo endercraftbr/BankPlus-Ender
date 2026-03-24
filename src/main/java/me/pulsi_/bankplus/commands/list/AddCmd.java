@@ -83,11 +83,11 @@ public class AddCmd extends BPCommand {
         return new BPCmdExecution() {
             @Override
             public void execute() {
-                BigDecimal added = BPEconomy.get(bankName).addBankBalance(target, new BigDecimal(amount));
-
-                if (isSilent(args)) return;
-                if (added.compareTo(BigDecimal.ZERO) <= 0) BPMessages.sendIdentifier(s, "Bank-Full", "%player%$" + target.getName());
-                else BPMessages.sendIdentifier(s, "Add-Message", BPUtils.placeValues(target, added));
+                BPEconomy.get(bankName).addBankBalance(target, new BigDecimal(amount)).thenAccept(added -> {
+                    if (isSilent(args)) return;
+                    if (added.compareTo(BigDecimal.ZERO) <= 0) BPMessages.sendIdentifier(s, "Bank-Full", "%player%$" + target.getName());
+                    else BPMessages.sendIdentifier(s, "Add-Message", BPUtils.placeValues(target, added));
+                });
             }
         };
     }

@@ -83,8 +83,9 @@ public class SetCmd extends BPCommand {
         return new BPCmdExecution() {
             @Override
             public void execute() {
-                BigDecimal set = BPEconomy.get(bankName).setBankBalance(p, new BigDecimal(amount));
-                if (!isSilent(args)) BPMessages.sendIdentifier(s, "Set-Message", BPUtils.placeValues(p, set));
+                BPEconomy.get(bankName).setBankBalance(p, new BigDecimal(amount)).thenAccept(set -> {
+                    if (!isSilent(args)) BPMessages.sendIdentifier(s, "Set-Message", BPUtils.placeValues(p, set));
+                });
             }
         };
     }

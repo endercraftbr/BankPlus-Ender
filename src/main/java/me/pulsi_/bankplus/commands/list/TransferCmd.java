@@ -3,20 +3,16 @@ package me.pulsi_.bankplus.commands.list;
 import me.pulsi_.bankplus.BankPlus;
 import me.pulsi_.bankplus.commands.BPCmdExecution;
 import me.pulsi_.bankplus.commands.BPCommand;
-import me.pulsi_.bankplus.economy.BPEconomy;
 import me.pulsi_.bankplus.utils.texts.BPArgs;
-import me.pulsi_.bankplus.utils.texts.BPFormatter;
 import me.pulsi_.bankplus.utils.texts.BPMessages;
 import me.pulsi_.bankplus.values.ConfigValues;
 import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 
 public class TransferCmd extends BPCommand {
 
@@ -33,8 +29,7 @@ public class TransferCmd extends BPCommand {
         return Arrays.asList(
                 "%prefix% Usage: /bank transfer [mode]",
                 "Specify a mode between <aqua>\"filesToDatabase\"</aqua> and <aqua>\"databaseToFiles\"</aqua>.",
-                "Use this command to transfer the playerdata from a place to another in case you switch saving mode."
-        );
+                "Use this command to transfer the playerdata from a place to another in case you switch saving mode.");
     }
 
     @Override
@@ -44,7 +39,8 @@ public class TransferCmd extends BPCommand {
 
     @Override
     public List<String> defaultConfirmMessage() {
-        return Collections.singletonList("%prefix% <red>This command will overwrite the data from a place to another, type the command again within 5 seconds to confirm.");
+        return Collections.singletonList(
+                "%prefix% <red>This command will overwrite the data from a place to another, type the command again within 5 seconds to confirm.");
     }
 
     @Override
@@ -77,7 +73,8 @@ public class TransferCmd extends BPCommand {
         }
 
         if (!ConfigValues.isMySqlEnabled()) {
-            BPMessages.sendMessage(s, "%prefix% <red>Could not initialize the task, MySQL hasn't been enabled in the config file!");
+            BPMessages.sendMessage(s,
+                    "%prefix% <red>Could not initialize the task, MySQL hasn't been enabled in the config file!");
             return BPCmdExecution.invalidExecution();
         }
 
@@ -87,8 +84,10 @@ public class TransferCmd extends BPCommand {
                 BPMessages.sendMessage(s, "%prefix% Task initialized, wait a few moments...");
 
                 Bukkit.getScheduler().runTaskAsynchronously(BankPlus.INSTANCE(), () -> {
-                    if (args[1].equalsIgnoreCase("filestodatabase")) localToExternal();
-                    else externalToLocal();
+                    if (args[1].equalsIgnoreCase("filestodatabase"))
+                        localToExternal();
+                    else
+                        externalToLocal();
 
                     BPMessages.sendMessage(s, "%prefix% Task finished!");
                 });
@@ -104,40 +103,12 @@ public class TransferCmd extends BPCommand {
     }
 
     private void localToExternal() {
-        List<BPEconomy> economies = BPEconomy.list();
-        for (OfflinePlayer p : Bukkit.getOfflinePlayers()) {
-
-            FileConfiguration pConfig = pManager.getPlayerConfig();
-            for (BPEconomy economy : economies) {
-                String bankName = economy.getOriginBank().getIdentifier();
-                sqlManager.updatePlayer(
-                        economy.getOriginBank().getIdentifier(),
-                        BPFormatter.getStyledBigDecimal(pConfig.getString("banks." + bankName + ".debt")),
-                        BPFormatter.getStyledBigDecimal(pConfig.getString("banks." + bankName + ".money")),
-                        pConfig.getInt("banks." + bankName + ".level"),
-                        BPFormatter.getStyledBigDecimal(pConfig.getString("banks." + bankName + ".interest"))
-                );
-            }
-        }
+        Bukkit.getLogger().warning(
+                "[BankPlus] The 'filesToDatabase' transfer mode is temporarily unsupported while the database system is being rewritten.");
     }
 
     private void externalToLocal() {
-        Set<String> banks = BPEconomy.nameList();
-        for (OfflinePlayer p : Bukkit.getOfflinePlayers()) {
-            BPPlayerManager pManager = new BPPlayerManager(p);
-            if (!pManager.isPlayerRegistered()) continue;
-
-            FileConfiguration config = pManager.getPlayerConfig();
-            SQLPlayerManager pm = new SQLPlayerManager(p);
-
-            for (String bankName : banks) {
-                config.set("banks." + bankName + ".debt", pm.getDebt(bankName).toPlainString());
-                config.set("banks." + bankName + ".interest", pm.getOfflineInterest(bankName).toPlainString());
-                config.set("banks." + bankName + ".level", pm.getLevel(bankName));
-                config.set("banks." + bankName + ".money", pm.getMoney(bankName).toPlainString());
-            }
-
-            pManager.savePlayerFile(config, pManager.getPlayerFile());
-        }
+        Bukkit.getLogger().warning(
+                "[BankPlus] The 'databaseToFiles' transfer mode is temporarily unsupported while the database system is being rewritten.");
     }
 }

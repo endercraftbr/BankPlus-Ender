@@ -49,6 +49,29 @@ General-Settings:
     Password: "bankplusbestplugin"
     Use-SSL: false
 
+  # Settings to enable and manage Redis Pub/Sub for Multi-Instance Sync
+  Redis:
+    Enabled: false
+    Host: "localhost"
+    Port: 6379
+    # If you are not using one, put ""
+    Password: ""
+
+  # Enable Multi-Instance sync (Requires MySQL & optionally Redis)
+  Multi-Instance:
+    # Enabling this option will stop BankPlus from reading the
+    # player's in-memory cached balance and will periodically
+    # sync variables with the database, and distribute cross-server interest.
+    Enabled: false
+
+    # The unique ID or NAME of this instance. (E.g. "lobby", "survival1")
+    # Make sure every of your servers has a different name here!
+    Instance-ID: "Servidor-1"
+
+    # Set to true on ONLY ONE instance across your entire network.
+    # The master instance is responsible for distributing interest globally.
+    Is-Master: false
+
   # Enable this option if you want to make a player execute
   # gui actions only if he has the correct permissions.
   # (Example: If true the player will only be able to

@@ -97,8 +97,8 @@ Interest-Broadcast:
 # Help Message
 Help-Message:
   - "%prefix% <green>Help page"
-  - "<green>/bank deposit <amount> <gray>Deposit an amount of Money."
-  - "<green>/bank withdraw <amount> <gray>Withdraw an amount of Money."
+  - "<green>/bank depositar <amount> <gray>Deposit an amount of Money."
+  - "<green>/bank sacar <amount> <gray>Withdraw an amount of Money."
   - "<green>/bank view <player> <gray>View the balance of a player."
   - "<gray>Plugin made by Pulsi_"
   - "<green>Rate 5 Star!"

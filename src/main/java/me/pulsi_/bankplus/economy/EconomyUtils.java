@@ -24,10 +24,13 @@ public class EconomyUtils {
      * @param p The player.
      */
     public static void savePlayer(OfflinePlayer p, boolean unload) {
-        for (BPEconomy economy : BPEconomy.list())
-            BPSQL.savePlayer(p, economy);
+        if (!ConfigValues.isMultiInstanceEnabled()) {
+            for (BPEconomy economy : BPEconomy.list())
+                BPSQL.savePlayer(p, economy);
+        }
 
-        if (unload) PlayerRegistry.unloadPlayer(p);
+        if (unload)
+            PlayerRegistry.unloadPlayer(p);
     }
 
     /**
@@ -44,6 +47,9 @@ public class EconomyUtils {
      * @param async Choose if saving asynchronously to have less impact on the server performance. DON'T USE ON SERVER SHUTDOWN
      */
     public static void saveEveryone(boolean async) {
+        if (ConfigValues.isMultiInstanceEnabled())
+            return;
+
         Set<UUID> loadedUUIDs = new HashSet<>();
         for (BPEconomy economy : BPEconomy.list()) // It's safe to call #addAll since Sets don't allow duplicated entries.
             loadedUUIDs.addAll(economy.getLoadedPlayers());
@@ -68,6 +74,9 @@ public class EconomyUtils {
      * Restart the saving cooldown.
      */
     public static void restartSavingInterval() {
+        if (ConfigValues.isMultiInstanceEnabled())
+            return;
+
         long delay = ConfigValues.getSaveDelay();
         if (delay <= 0) return;
 

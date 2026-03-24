@@ -29,7 +29,7 @@ public class DepositCmd extends BPCommand {
 
     @Override
     public List<String> defaultUsage() {
-        return Collections.singletonList("%prefix% Usage: /bank deposit [amount/half/all] [bankName]");
+        return Collections.singletonList("%prefix% Usage: /bank depositar [amount/half/all] [bankName]");
     }
 
     @Override

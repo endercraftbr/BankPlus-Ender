@@ -57,6 +57,7 @@ public class BPPlaceholders extends PlaceholderExpansion {
         placeholders.clear();
 
         placeholders.add(new BalancePlaceholder());
+        placeholders.add(new BalancePercentagePlaceholder());
         placeholders.add(new BankTopMoneyPlaceholder());
         placeholders.add(new BankTopNamePlaceholder());
         placeholders.add(new BankTopPositionPlaceholder());
@@ -69,6 +70,7 @@ public class BPPlaceholders extends PlaceholderExpansion {
         placeholders.add(new InterestCooldownPlaceholder());
         placeholders.add(new InterestRatePlaceholder());
         placeholders.add(new LevelPlaceholder());
+        placeholders.add(new MoneyPercentagePlaceholder());
         placeholders.add(new NextInterestPlaceholder());
         placeholders.add(new NextLevelCapacityPlaceholder());
         placeholders.add(new NextLevelCostPlaceholder());
