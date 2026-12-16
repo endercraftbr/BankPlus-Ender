@@ -21,6 +21,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -33,6 +34,11 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 
 public class BPEconomy {
+
+    private static final Map<UUID, VaultLedger> VAULT_LEDGERS = new ConcurrentHashMap<>();
+    private static final Object VAULT_LOCK = new Object();
+    private static final BigDecimal BALANCE_TOLERANCE = new BigDecimal("0.05");
+    private static BukkitTask vaultReconcileTask;
 
     private final Bank originBank;
     private final Cache<UUID, Holder> holders = Caffeine.newBuilder()
@@ -76,6 +82,20 @@ public class BPEconomy {
      */
     public static Set<String> nameList() {
         return BankRegistry.getBanks().keySet();
+    }
+
+    /**
+     * Wallet balance that is safe to deposit.
+     * <p>
+     * While a Vault debit is still missing from getBalance(), this returns the
+     * ledger balance instead of the stale reading. A repeating reconciler drops
+     * that ledger once getBalance() catches up, so a restart is not required.
+     */
+    public static BigDecimal getEffectiveVaultBalance(Player p) {
+        BigDecimal raw = rawVaultBalance(p);
+        synchronized (VAULT_LOCK) {
+            return spendableVaultBalance(p.getUniqueId(), raw);
+        }
     }
 
     /**
@@ -173,7 +193,7 @@ public class BPEconomy {
 
         String bankName = originBank.getIdentifier();
 
-        holder.bankLevel = BPSQL.getBankLevel(p, bankName);
+        holder.bankLevel = Math.max(1, BPSQL.getBankLevel(p, bankName));
         holder.debt = BPSQL.getDebt(p, bankName);
         holder.money = useStartAmount ? ConfigValues.getStartAmount() : BPSQL.getMoney(p, bankName);
 
@@ -191,16 +211,15 @@ public class BPEconomy {
      * @param p The offline player.
      */
     public void syncHolder(OfflinePlayer p) {
-        if (!isPlayerLoaded(p))
-            return;
+        String bankName = originBank.getIdentifier();
         Holder holder = holders.getIfPresent(p.getUniqueId());
         if (holder == null)
-            return;
+            holder = new Holder();
 
-        String bankName = originBank.getIdentifier();
         holder.money = BPSQL.getMoney(p, bankName);
         holder.debt = BPSQL.getDebt(p, bankName);
-        holder.bankLevel = BPSQL.getBankLevel(p, bankName);
+        holder.bankLevel = Math.max(1, BPSQL.getBankLevel(p, bankName));
+        holders.put(p.getUniqueId(), holder);
     }
 
     /**
@@ -254,10 +273,6 @@ public class BPEconomy {
      * @param p The player.
      */
     public BigDecimal getBankBalance(OfflinePlayer p) {
-        // If the player is online but is still loading its account, return 0.
-        if (p.isOnline() && !isPlayerLoaded(p))
-            return BigDecimal.ZERO;
-
         // Using #getHolder fixes the problem with offline values, loading them if not
         // present in the hashmap, or getting the already registered for better
         // performance.
@@ -381,8 +396,13 @@ public class BPEconomy {
 
     private CompletableFuture<BigDecimal> addBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents,
             TransactionType type) {
+        return addBankBalance(p, amount, ignoreEvents, type, false);
+    }
+
+    private CompletableFuture<BigDecimal> addBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents,
+            TransactionType type, boolean skipOperationCheck) {
         return runSync(() -> {
-            if (!startAndCheckOperationAllowed(p))
+            if (!skipOperationCheck && !startAndCheckOperationAllowed(p))
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
             BigDecimal target = amount;
@@ -456,8 +476,13 @@ public class BPEconomy {
 
     private CompletableFuture<BigDecimal> removeBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents,
             TransactionType type) {
+        return removeBankBalance(p, amount, ignoreEvents, type, false);
+    }
+
+    private CompletableFuture<BigDecimal> removeBankBalance(OfflinePlayer p, BigDecimal amount, boolean ignoreEvents,
+            TransactionType type, boolean skipOperationCheck) {
         return runSync(() -> {
-            if (!startAndCheckOperationAllowed(p))
+            if (!skipOperationCheck && !startAndCheckOperationAllowed(p))
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
 
             BigDecimal target = amount;
@@ -482,8 +507,6 @@ public class BPEconomy {
      * @param p The player.
      */
     public BigDecimal getDebt(OfflinePlayer p) {
-        if (!isPlayerLoaded(p))
-            return BigDecimal.ZERO;
         return getHolder(p).debt;
     }
 
@@ -521,8 +544,6 @@ public class BPEconomy {
      * @return The current bank level.
      */
     public int getBankLevel(OfflinePlayer p) {
-        if (!isPlayerLoaded(p))
-            return 1;
         return getHolder(p).bankLevel;
     }
 
@@ -617,6 +638,10 @@ public class BPEconomy {
 
     public void invalidateLocalCache(java.util.UUID uuid) {
         holders.invalidate(uuid);
+        Player player = Bukkit.getPlayer(uuid);
+        if (player != null && player.isOnline()) {
+            Bukkit.getScheduler().runTaskAsynchronously(BankPlus.INSTANCE(), () -> syncHolder(player));
+        }
     }
 
     private void broadcastInvalidate(OfflinePlayer p) {
@@ -635,21 +660,37 @@ public class BPEconomy {
      */
     public CompletableFuture<BigDecimal> deposit(Player p, BigDecimal amount) {
         return runSync(() -> {
-            if (BPUtils.isBankFull(p, originBank))
+            if (!startAndCheckOperationAllowed(p))
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
+
+            if (BPUtils.isBankFull(p, originBank)) {
+                endOperation(p);
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
 
             BPPreTransactionEvent event = preTransactionEvent(p, TransactionType.DEPOSIT, amount);
-            if (event.isCancelled())
+            if (event.isCancelled()) {
+                endOperation(p);
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
 
             BigDecimal txAmount = event.getTransactionAmount();
-            if (minimumAmount(p, txAmount, ConfigValues.getDepositMinimumAmount()))
+            if (minimumAmount(p, txAmount, ConfigValues.getDepositMinimumAmount())) {
+                endOperation(p);
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
 
             Economy economy = BankPlus.INSTANCE().getVaultEconomy();
-            BigDecimal wallet = BigDecimal.valueOf(economy.getBalance(p));
-            if (!BPUtils.checkPreRequisites(wallet, txAmount, p))
+            BigDecimal wallet = getEffectiveVaultBalance(p);
+            if (hasUnconfirmedVaultDebit(p.getUniqueId())
+                    && wallet.compareTo(BigDecimal.ZERO) == 0) {
+                endOperation(p);
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
+            if (!BPUtils.checkPreRequisites(wallet, txAmount, p)) {
+                endOperation(p);
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
 
             if (wallet.compareTo(txAmount) < 0)
                 txAmount = wallet;
@@ -674,13 +715,31 @@ public class BPEconomy {
             }
 
             BigDecimal actualDepositingMoney = finalAmount.subtract(taxes);
-            EconomyResponse depositResponse = economy.withdrawPlayer(p, finalAmount.doubleValue());
-            if (BPUtils.hasFailed(p, depositResponse))
+            if (finalAmount.compareTo(BigDecimal.ZERO) <= 0 || actualDepositingMoney.compareTo(BigDecimal.ZERO) <= 0) {
+                endOperation(p);
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
+
+            BigDecimal rawBefore = rawVaultBalance(p);
+            EconomyResponse depositResponse;
+            try {
+                depositResponse = economy.withdrawPlayer(p, finalAmount.doubleValue());
+            } catch (RuntimeException exception) {
+                endOperation(p);
+                throw exception;
+            }
+            if (BPUtils.hasFailed(p, depositResponse)) {
+                endOperation(p);
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
+            // Reserve stays until getBalance() or the Vault response shows the debit.
+            // Clearing it when the bank row is saved is what allowed the next click
+            // to deposit the same coins again.
+            noteVaultDebit(p, rawBefore, finalAmount, depositResponse);
 
             BigDecimal eventAmount = txAmount;
             BigDecimal finalTaxes = taxes;
-            return addBankBalance(p, actualDepositingMoney, true)
+            return addBankBalance(p, actualDepositingMoney, true, TransactionType.ADD, true)
                     .thenCompose(added -> runSync(() -> {
                         List<String> replacers = BPUtils.placeValues(p, added);
                         replacers.addAll(BPUtils.placeValues(finalTaxes, "taxes"));
@@ -703,17 +762,26 @@ public class BPEconomy {
      */
     public CompletableFuture<BigDecimal> withdraw(Player p, BigDecimal amount) {
         return runSync(() -> {
-            BPPreTransactionEvent event = preTransactionEvent(p, TransactionType.WITHDRAW, amount);
-            if (event.isCancelled())
+            if (!startAndCheckOperationAllowed(p))
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
+
+            BPPreTransactionEvent event = preTransactionEvent(p, TransactionType.WITHDRAW, amount);
+            if (event.isCancelled()) {
+                endOperation(p);
+                return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
 
             BigDecimal txAmount = event.getTransactionAmount();
-            if (minimumAmount(p, txAmount, ConfigValues.getWithdrawMinimumAmount()))
+            if (minimumAmount(p, txAmount, ConfigValues.getWithdrawMinimumAmount())) {
+                endOperation(p);
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
 
             BigDecimal bankBal = getBankBalance(p);
-            if (!BPUtils.checkPreRequisites(bankBal, txAmount, p))
+            if (!BPUtils.checkPreRequisites(bankBal, txAmount, p)) {
+                endOperation(p);
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
 
             BigDecimal maxWithdraw = ConfigValues.getMaxWithdrawAmount();
             if (maxWithdraw.compareTo(BigDecimal.ZERO) > 0 && txAmount.compareTo(maxWithdraw) >= 0)
@@ -728,14 +796,20 @@ public class BPEconomy {
                 taxes = taxes.min(txAmount).max(BigDecimal.ZERO);
             }
 
-            EconomyResponse withdrawResponse = BankPlus.INSTANCE().getVaultEconomy()
-                    .depositPlayer(p, txAmount.subtract(taxes).doubleValue());
-            if (BPUtils.hasFailed(p, withdrawResponse))
+            Economy economy = BankPlus.INSTANCE().getVaultEconomy();
+            BigDecimal rawBefore = rawVaultBalance(p);
+            BigDecimal creditedAmount = txAmount.subtract(taxes);
+            EconomyResponse withdrawResponse = economy
+                    .depositPlayer(p, creditedAmount.doubleValue());
+            if (BPUtils.hasFailed(p, withdrawResponse)) {
+                endOperation(p);
                 return CompletableFuture.completedFuture(BigDecimal.ZERO);
+            }
+            noteVaultCredit(p, rawBefore, creditedAmount, withdrawResponse);
 
             BigDecimal eventAmount = txAmount;
             BigDecimal finalTaxes = taxes;
-            return removeBankBalance(p, txAmount, true)
+            return removeBankBalance(p, txAmount, true, TransactionType.REMOVE, true)
                     .thenCompose(removed -> runSync(() -> {
                         List<String> replacers = BPUtils.placeValues(p, removed.subtract(finalTaxes));
                         replacers.addAll(BPUtils.placeValues(finalTaxes, "taxes"));
@@ -869,11 +943,10 @@ public class BPEconomy {
      * @return true if the transaction is allowed, false otherwise.
      */
     private boolean startAndCheckOperationAllowed(OfflinePlayer p) {
-        if ((p.isOnline() && !isPlayerLoaded(p)) || operations.contains(p.getUniqueId()))
+        if (p.isOnline() && !isPlayerLoaded(p))
             return false;
 
-        operations.add(p.getUniqueId());
-        return true;
+        return operations.add(p.getUniqueId());
     }
 
     /**
@@ -883,6 +956,198 @@ public class BPEconomy {
      */
     private void endOperation(OfflinePlayer p) {
         operations.remove(p.getUniqueId());
+    }
+
+    private static BigDecimal rawVaultBalance(Player p) {
+        return BigDecimal.valueOf(BankPlus.INSTANCE().getVaultEconomy().getBalance(p));
+    }
+
+    /**
+     * Caller must hold {@link #VAULT_LOCK}. Drops the ledger when {@code raw}
+     * reaches the balance the last Vault call actually produced.
+     *
+     * @return true when the ledger was removed and {@code raw} is authoritative
+     */
+    private static boolean absorbVaultReading(UUID uuid, VaultLedger ledger, BigDecimal raw) {
+        if (near(raw, ledger.expected) && !near(raw, ledger.staleRaw)) {
+            releaseLedger(uuid, ledger, raw);
+            return !VAULT_LEDGERS.containsKey(uuid);
+        }
+        if (raw.compareTo(ledger.staleRaw) < 0 && !near(raw, ledger.staleRaw)) {
+            if (raw.compareTo(ledger.expected) <= 0 || near(raw, ledger.expected)) {
+                releaseLedger(uuid, ledger, raw);
+                return !VAULT_LEDGERS.containsKey(uuid);
+            }
+            ledger.staleRaw = raw;
+            return false;
+        }
+        if (raw.compareTo(ledger.staleRaw) > 0 && !near(raw, ledger.staleRaw)) {
+            ledger.expected = ledger.expected.add(raw.subtract(ledger.staleRaw)).max(BigDecimal.ZERO);
+            ledger.staleRaw = raw;
+            if (near(ledger.expected, raw)) {
+                VAULT_LEDGERS.remove(uuid, ledger);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static BigDecimal spendableVaultBalance(UUID uuid, BigDecimal raw) {
+        VaultLedger ledger = VAULT_LEDGERS.get(uuid);
+        if (ledger == null)
+            return raw.max(BigDecimal.ZERO);
+        if (absorbVaultReading(uuid, ledger, raw))
+            return raw.max(BigDecimal.ZERO);
+        ledger = VAULT_LEDGERS.get(uuid);
+        if (ledger == null)
+            return raw.max(BigDecimal.ZERO);
+        return ledger.expected.max(BigDecimal.ZERO);
+    }
+
+    private static boolean hasUnconfirmedVaultDebit(UUID uuid) {
+        synchronized (VAULT_LOCK) {
+            VaultLedger ledger = VAULT_LEDGERS.get(uuid);
+            return ledger != null && ledger.expected.compareTo(ledger.staleRaw) < 0;
+        }
+    }
+
+    private static void noteVaultDebit(Player p, BigDecimal rawBefore, BigDecimal amount, EconomyResponse response) {
+        if (amount.compareTo(BigDecimal.ZERO) <= 0)
+            return;
+
+        BigDecimal reported = BigDecimal.valueOf(response.balance);
+        BigDecimal rawAfter = rawVaultBalance(p);
+        BigDecimal debit = amount.negate();
+        boolean keep;
+        synchronized (VAULT_LOCK) {
+            UUID uuid = p.getUniqueId();
+            VaultLedger ledger = VAULT_LEDGERS.computeIfAbsent(uuid, ignored -> new VaultLedger(rawBefore));
+            BigDecimal base = ledger.expected;
+            if (usableReading(reported, ledger.staleRaw, rawBefore, debit)
+                    || usableReading(reported, ledger.staleRaw, base, debit)) {
+                ledger.expected = reported.max(BigDecimal.ZERO);
+                if (near(rawAfter, ledger.expected))
+                    releaseLedger(uuid, ledger, rawAfter);
+                else
+                    ledger.staleRaw = rawAfter;
+            } else if (usableReading(rawAfter, ledger.staleRaw, rawBefore, debit)
+                    || usableReading(rawAfter, ledger.staleRaw, base, debit)) {
+                ledger.expected = rawAfter.max(BigDecimal.ZERO);
+                releaseLedger(uuid, ledger, rawAfter);
+            } else {
+                ledger.expected = base.subtract(amount).max(BigDecimal.ZERO);
+                ledger.staleRaw = rawAfter;
+            }
+            keep = VAULT_LEDGERS.containsKey(uuid);
+        }
+        if (keep)
+            ensureVaultReconciler();
+    }
+
+    private static void noteVaultCredit(Player p, BigDecimal rawBefore, BigDecimal amount, EconomyResponse response) {
+        if (amount.compareTo(BigDecimal.ZERO) <= 0)
+            return;
+
+        BigDecimal reported = BigDecimal.valueOf(response.balance);
+        BigDecimal rawAfter = rawVaultBalance(p);
+        boolean keep = false;
+        synchronized (VAULT_LOCK) {
+            UUID uuid = p.getUniqueId();
+            VaultLedger ledger = VAULT_LEDGERS.get(uuid);
+            if (ledger == null)
+                return;
+
+            if (usableReading(reported, ledger.staleRaw, ledger.expected, amount)
+                    || usableReading(reported, ledger.staleRaw, rawBefore, amount)) {
+                ledger.expected = reported.max(BigDecimal.ZERO);
+                if (near(rawAfter, ledger.expected))
+                    releaseLedger(uuid, ledger, rawAfter);
+                else
+                    ledger.staleRaw = rawAfter;
+            } else if (usableReading(rawAfter, ledger.staleRaw, ledger.expected, amount)
+                    || usableReading(rawAfter, ledger.staleRaw, rawBefore, amount)) {
+                ledger.expected = rawAfter.max(BigDecimal.ZERO);
+                releaseLedger(uuid, ledger, rawAfter);
+            } else if (ledger.expected.compareTo(ledger.staleRaw) < 0) {
+                ledger.pendingCredits = ledger.pendingCredits.add(amount);
+            } else {
+                ledger.expected = ledger.expected.add(amount).max(BigDecimal.ZERO);
+                ledger.staleRaw = rawAfter;
+            }
+            keep = VAULT_LEDGERS.containsKey(uuid);
+        }
+        if (keep)
+            ensureVaultReconciler();
+    }
+
+    private static void releaseLedger(UUID uuid, VaultLedger ledger, BigDecimal confirmed) {
+        BigDecimal withCredits = confirmed.add(ledger.pendingCredits);
+        if (ledger.pendingCredits.compareTo(BigDecimal.ZERO) <= 0 || near(confirmed, withCredits)) {
+            VAULT_LEDGERS.remove(uuid, ledger);
+            return;
+        }
+        ledger.expected = withCredits.max(BigDecimal.ZERO);
+        ledger.staleRaw = confirmed;
+        ledger.pendingCredits = BigDecimal.ZERO;
+    }
+
+    private static boolean usableReading(BigDecimal reading, BigDecimal staleRaw, BigDecimal before, BigDecimal delta) {
+        if (staleRaw != null && near(reading, staleRaw))
+            return false;
+        return near(reading.subtract(before), delta);
+    }
+
+    private static boolean near(BigDecimal left, BigDecimal right) {
+        return left.subtract(right).abs().compareTo(BALANCE_TOLERANCE) <= 0;
+    }
+
+    private static void ensureVaultReconciler() {
+        if (vaultReconcileTask != null)
+            return;
+        vaultReconcileTask = Bukkit.getScheduler().runTaskTimer(BankPlus.INSTANCE(),
+                BPEconomy::reconcileOpenLedgers, 20L, 20L);
+    }
+
+    public static void stopVaultReconciler() {
+        cancelVaultReconciler();
+        synchronized (VAULT_LOCK) {
+            VAULT_LEDGERS.clear();
+        }
+    }
+
+    private static void cancelVaultReconciler() {
+        if (vaultReconcileTask != null) {
+            vaultReconcileTask.cancel();
+            vaultReconcileTask = null;
+        }
+    }
+
+    private static void reconcileOpenLedgers() {
+        Economy economy = BankPlus.INSTANCE().getVaultEconomy();
+        if (economy == null)
+            return;
+
+        List<UUID> pending;
+        synchronized (VAULT_LOCK) {
+            if (VAULT_LEDGERS.isEmpty()) {
+                cancelVaultReconciler();
+                return;
+            }
+            pending = new ArrayList<>(VAULT_LEDGERS.keySet());
+        }
+        for (UUID uuid : pending) {
+            Player player = Bukkit.getPlayer(uuid);
+            if (player == null || !player.isOnline())
+                continue;
+            BigDecimal raw = BigDecimal.valueOf(economy.getBalance(player));
+            synchronized (VAULT_LOCK) {
+                spendableVaultBalance(uuid, raw);
+            }
+        }
+        synchronized (VAULT_LOCK) {
+            if (VAULT_LEDGERS.isEmpty())
+                cancelVaultReconciler();
+        }
     }
 
     private <T> CompletableFuture<T> runSync(Supplier<T> supplier) {
@@ -912,6 +1177,18 @@ public class BPEconomy {
             }
         });
         return future;
+    }
+
+    private static final class VaultLedger {
+
+        private BigDecimal expected;
+        private BigDecimal staleRaw;
+        private BigDecimal pendingCredits = BigDecimal.ZERO;
+
+        private VaultLedger(BigDecimal raw) {
+            this.expected = raw.max(BigDecimal.ZERO);
+            this.staleRaw = raw;
+        }
     }
 
     private static class Holder {

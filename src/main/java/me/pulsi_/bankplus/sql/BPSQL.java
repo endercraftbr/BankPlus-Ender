@@ -33,10 +33,26 @@ public class BPSQL {
         return "uuid varchar(255)," +
                 "account_name varchar(255) DEFAULT ''," +
                 "bank_level varchar(255) DEFAULT '1'," +
-                "money varchar(255) DEFAULT '0'," +
-                "interest varchar(255) DEFAULT '0'," +
-                "debt varchar(255) DEFAULT '0'," +
+                "money TEXT," +
+                "interest TEXT," +
+                "debt TEXT," +
                 "PRIMARY KEY (uuid)";
+    }
+
+    /**
+     * Money/interest/debt are stored as plain-string BigDecimals. Compound interest
+     * math can produce fractional tails hundreds of digits long, so we cap the scale
+     * before persisting to keep values bounded and avoid VARCHAR truncation on legacy
+     * schemas that haven't been migrated to TEXT yet.
+     */
+    private static final int PERSIST_SCALE = 8;
+
+    private static String persistable(BigDecimal value) {
+        if (value == null)
+            return "0";
+        if (value.scale() > PERSIST_SCALE)
+            value = value.setScale(PERSIST_SCALE, java.math.RoundingMode.HALF_UP);
+        return value.toPlainString();
     }
 
     public static String GET_DEFAULT_PLAYER_ARGUMENTS(OfflinePlayer p, String bankName) {
@@ -97,23 +113,28 @@ public class BPSQL {
     }
 
     public static void setDebt(OfflinePlayer player, String bankName, BigDecimal newValue) {
-        set(player, bankName, SQLSearch.DEBT, newValue.toPlainString());
+        set(player, bankName, SQLSearch.DEBT, persistable(newValue));
     }
 
     public static void setInterest(OfflinePlayer player, String bankName, BigDecimal newValue) {
-        set(player, bankName, SQLSearch.INTEREST, newValue.toPlainString());
+        set(player, bankName, SQLSearch.INTEREST, persistable(newValue));
     }
 
     public static void setMoney(OfflinePlayer player, String bankName, BigDecimal newValue) {
-        set(player, bankName, SQLSearch.MONEY, newValue.toPlainString());
+        set(player, bankName, SQLSearch.MONEY, persistable(newValue));
     }
 
     public static void savePlayer(OfflinePlayer player, BPEconomy bankEconomy) {
         String bankName = bankEconomy.getOriginBank().getIdentifier();
+        if (!bankEconomy.isPlayerLoaded(player)) {
+            BPLogger.Console.warn("Skipping save for player " + player.getName() + " in bank " + bankName
+                    + " because the local holder is not loaded.");
+            return;
+        }
 
         int level = bankEconomy.getBankLevel(player);
-        String debt = bankEconomy.getDebt(player).toPlainString();
-        String money = bankEconomy.getBankBalance(player).toPlainString();
+        String debt = persistable(bankEconomy.getDebt(player));
+        String money = persistable(bankEconomy.getBankBalance(player));
 
         String insert = "INSERT INTO " + bankName + " (uuid, bank_level, debt, money) VALUES('" +
                 player.getUniqueId() + "', '" + level + "', '" + debt + "', '" + money + "')";
@@ -201,7 +222,7 @@ public class BPSQL {
                 if (newValue.compareTo(BigDecimal.ZERO) < 0)
                     newValue = BigDecimal.ZERO;
 
-                String updateQuery = "UPDATE " + bankName + " SET money='" + newValue.toPlainString() + "' WHERE uuid='"
+                String updateQuery = "UPDATE " + bankName + " SET money='" + persistable(newValue) + "' WHERE uuid='"
                         + uuid + "'";
                 try (PreparedStatement updatePs = connection.prepareStatement(updateQuery)) {
                     updatePs.executeUpdate();
@@ -251,8 +272,8 @@ public class BPSQL {
                 BigDecimal newMoney = curMoney.add(addedMoney);
                 BigDecimal newInterest = curInterest.add(addedInterest);
 
-                String updateQuery = "UPDATE " + bankName + " SET money='" + newMoney.toPlainString() + "', interest='"
-                        + newInterest.toPlainString() + "' WHERE uuid='" + uuid + "'";
+                String updateQuery = "UPDATE " + bankName + " SET money='" + persistable(newMoney) + "', interest='"
+                        + persistable(newInterest) + "' WHERE uuid='" + uuid + "'";
                 try (PreparedStatement up = connection.prepareStatement(updateQuery)) {
                     up.executeUpdate();
                 }
@@ -292,7 +313,7 @@ public class BPSQL {
                 BigDecimal newInterest = curInterest.add(addedInterest);
 
                 String updateQuery = "UPDATE " + bankName + " SET interest='"
-                        + newInterest.toPlainString() + "' WHERE uuid='" + uuid + "'";
+                        + persistable(newInterest) + "' WHERE uuid='" + uuid + "'";
                 try (PreparedStatement up = connection.prepareStatement(updateQuery)) {
                     up.executeUpdate();
                 }
@@ -325,7 +346,7 @@ public class BPSQL {
                 if (newBalance.compareTo(BigDecimal.ZERO) < 0)
                     newBalance = BigDecimal.ZERO;
 
-                String updateQuery = "UPDATE " + bankName + " SET money='" + newBalance.toPlainString()
+                String updateQuery = "UPDATE " + bankName + " SET money='" + persistable(newBalance)
                         + "' WHERE uuid='" + uuid + "'";
                 try (PreparedStatement updatePs = connection.prepareStatement(updateQuery)) {
                     updatePs.executeUpdate();
@@ -363,7 +384,7 @@ public class BPSQL {
                 if (newDebt.compareTo(BigDecimal.ZERO) < 0)
                     newDebt = BigDecimal.ZERO;
 
-                String updateQuery = "UPDATE " + bankName + " SET debt='" + newDebt.toPlainString() + "' WHERE uuid='"
+                String updateQuery = "UPDATE " + bankName + " SET debt='" + persistable(newDebt) + "' WHERE uuid='"
                         + uuid + "'";
                 try (PreparedStatement updatePs = connection.prepareStatement(updateQuery)) {
                     updatePs.executeUpdate();
@@ -543,6 +564,23 @@ public class BPSQL {
         }
     }
 
+    /**
+     * Widen money/interest/debt from legacy varchar(255) to TEXT so compound-interest
+     * BigDecimals with long fractional tails no longer trip "Data too long" errors.
+     * Idempotent: re-running on an already-migrated table is a no-op.
+     */
+    private static void migrateLegacyVarcharColumns(Connection connection, String bankName) {
+        String[] columns = { "money", "interest", "debt" };
+        for (String col : columns) {
+            String alter = "ALTER TABLE " + bankName + " MODIFY COLUMN " + col + " TEXT";
+            try (PreparedStatement ps = connection.prepareStatement(alter)) {
+                ps.execute();
+            } catch (SQLException e) {
+                BPLogger.Console.warn("Could not widen column " + col + " on " + bankName + ": " + e.getMessage());
+            }
+        }
+    }
+
     public static class MySQL {
         public static void connect() {
             if (dataSource != null) {
@@ -575,6 +613,7 @@ public class BPSQL {
                     try (PreparedStatement ps = connection.prepareStatement(query)) {
                         ps.execute();
                     }
+                    migrateLegacyVarcharColumns(connection, bankName);
                 }
             } catch (SQLException e) {
                 BPLogger.Console.error(e, "Could not setup MySQL database.");

@@ -127,9 +127,6 @@ public class BPInterest {
         OnlineInterestMethod onlineMethod = new OnlineInterestMethod();
         for (org.bukkit.entity.Player p : Bukkit.getOnlinePlayers()) {
             onlineMethod.giveInterest(p);
-            for (me.pulsi_.bankplus.economy.BPEconomy economy : me.pulsi_.bankplus.economy.BPEconomy.list()) {
-                economy.invalidateLocalCache(p.getUniqueId());
-            }
         }
     }
 

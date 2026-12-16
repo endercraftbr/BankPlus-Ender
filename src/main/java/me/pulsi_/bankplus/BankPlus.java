@@ -1,5 +1,6 @@
 package me.pulsi_.bankplus;
 
+import me.pulsi_.bankplus.economy.BPEconomy;
 import me.pulsi_.bankplus.interest.BPInterest;
 import me.pulsi_.bankplus.managers.BPAFK;
 import me.pulsi_.bankplus.managers.BPConfigs;
@@ -119,6 +120,7 @@ public final class BankPlus extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        BPEconomy.stopVaultReconciler();
         if (bpRedis != null) {
             bpRedis.disconnect();
         }

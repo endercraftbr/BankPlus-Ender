@@ -1,7 +1,7 @@
 package me.pulsi_.bankplus.placeholders.list;
 
-import me.pulsi_.bankplus.BankPlus;
 import me.pulsi_.bankplus.bankSystem.BankUtils;
+import me.pulsi_.bankplus.economy.BPEconomy;
 import me.pulsi_.bankplus.placeholders.BPPlaceholder;
 import me.pulsi_.bankplus.values.ConfigValues;
 import org.bukkit.entity.Player;
@@ -43,7 +43,7 @@ public class CalculateDepositTaxesPlaceholder extends BPPlaceholder {
 
             BigDecimal amount, balance;
             try {
-                balance = BigDecimal.valueOf(BankPlus.INSTANCE().getVaultEconomy().getBalance(p));
+                balance = BPEconomy.getEffectiveVaultBalance(p);
             } catch (NumberFormatException e) {
                 return "Invalid vault balance!";
             }

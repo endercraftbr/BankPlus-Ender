@@ -1,0 +1,401 @@
+# If you want to know more about bank guis: https://github.com/Pulsih/BankPlus/wiki/Bank-Config
+Title: "<gray>Banco" # The bank title.
+Lines: 6 # The lines of the gui (Min: 1, Max: 6)
+Update-Delay: 10 # The delay before updating the gui lore, in ticks. (20 ticks = 1 second)
+
+# If the settings are not specified and the multiple
+# bank module is enabled, the plugin will use the
+# default item format to show the bank.
+Settings:
+  # The permission needed to open the bank, remove
+  # or put "" to make it accessible to everyone.
+  Permission: "bankplus.use"
+
+  # Enable this setting to allow players to receive
+  # interest even if they cannot access the
+  # bank (useful with servers that access the bank
+  # only from the force command cmd)
+  Give-Interest-If-Not-Available: true
+
+  # This is the item that will be showed up in the
+  # banks-gui if the multiple-banks module is enabled.
+  #
+  # You can also use heads and placeholders.
+  BanksGuiItem:
+    # The item showed in the banks gui if this bank is available.
+    Available: # It works exactly the same as the configuration of items in the "Items" section.
+      Material: "CHEST"
+      Displayname: "<green>Banco"
+      Lore:
+        - "<green>Seu banco principal"
+        - ""
+        - "<gray>Bank capacity: <green>%bankplus_capacity{bank}%"
+        - "<gray>Bank level: <green>%bankplus_level{bank}%"
+        - "<gray>Bank money: <green>%bankplus_balance_formatted{bank}%"
+        - ""
+        - "<green>Available: <dark_green>YES"
+      Glowing: true
+
+    # The item showed in the banks gui if this bank is unavailable.
+    Unavailable:
+      Material: "CHEST"
+      Displayname: "<green><b>BANK"
+      Lore:
+        - "<green>Your main bank :)"
+        - ""
+        - "<gray>Bank capacity: <green>%bankplus_capacity{bank}%"
+        - "<gray>Bank level: <green>%bankplus_level{bank}%"
+        - "<gray>Bank money: <green>%bankplus_balance_formatted{bank}%"
+        - ""
+        - "<green>Available: <red>NO"
+        - "<green>Needed permission: <aqua>bankplus.use"
+      Glowing: true
+
+# These are the bank levels, you can upgrade a bank
+# by running the command /bank upgrade <bank> or by
+# using the action in the gui "Upgrade".
+#
+# If the levels section isn't specified, the bank will
+# have no upgrades and will use the default values set
+# in the config.yml
+Levels:
+  1:
+    Capacity: "65000"
+    Interest: "0.10%"
+    Offline-Interest: "0.01%"
+
+  2:
+    Cost: "2560"
+    Required-Items: "DIAMOND-32,EMERALD-32"
+    Remove-Required-Items: true
+
+    Capacity: "130000"
+    Interest: "0.15%"
+    Offline-Interest: "0.015%"
+    Max-Interest-Amount: 10000
+
+  3:
+    Cost: "7680"
+    Required-Items: "DIAMOND-64,EMERALD-64"
+    Remove-Required-Items: true
+
+    Capacity: "260000"
+    Interest: "0.20%"
+    Offline-Interest: "0.02%"
+    Max-Interest-Amount: 20000
+
+  # MID GAME
+
+  4:
+    Cost: "25600"
+    Required-Items: "DIAMOND-64,EMERALD-128"
+    Remove-Required-Items: true
+
+    Capacity: "520000"
+    Interest: "0.25%"
+    Offline-Interest: "0.025%"
+    Max-Interest-Amount: 40000
+
+  5:
+    Cost: "61440"
+    Required-Items: "DIAMOND-128,EMERALD-128"
+    Remove-Required-Items: true
+
+    Capacity: "975000"
+    Interest: "0.30%"
+    Offline-Interest: "0.03%"
+    Max-Interest-Amount: 70000
+
+  6:
+    Cost: "128000"
+    Required-Items: "NETHERITE_INGOT-8,DIAMOND-128"
+    Remove-Required-Items: true
+
+    Capacity: "1950000"
+    Interest: "0.35%"
+    Offline-Interest: "0.035%"
+    Max-Interest-Amount: 120000
+
+  7:
+    Cost: "256000"
+    Required-Items: "NETHERITE_INGOT-16,DIAMOND_BLOCK-16"
+    Remove-Required-Items: true
+
+    Capacity: "3900000"
+    Interest: "0.40%"
+    Offline-Interest: "0.04%"
+    Max-Interest-Amount: 200000
+
+  # LATE GAME
+
+  8:
+    Cost: "512000"
+    Required-Items: "NETHERITE_INGOT-32,DIAMOND_BLOCK-32"
+    Remove-Required-Items: true
+
+    Capacity: "7800000"
+    Interest: "0.45%"
+    Offline-Interest: "0.045%"
+    Max-Interest-Amount: 300000
+
+  9:
+    Cost: "1280000"
+    Required-Items: "NETHERITE_BLOCK-8,DIAMOND_BLOCK-64"
+    Remove-Required-Items: true
+
+    Capacity: "15600000"
+    Interest: "0.50%"
+    Offline-Interest: "0.05%"
+    Max-Interest-Amount: 400000
+
+  10:
+    Cost: "2560000"
+    Required-Items: "NETHERITE_BLOCK-16,DIAMOND_BLOCK-128"
+    Remove-Required-Items: true
+
+    Capacity: "32500000"
+    Interest: "0.55%"
+    Offline-Interest: "0.055%"
+    Max-Interest-Amount: 500000
+
+  # ENDGAME
+
+  11:
+    Cost: "5120000"
+    Required-Items: "NETHERITE_BLOCK-32,DIAMOND_BLOCK-128"
+    Remove-Required-Items: true
+
+    Capacity: "65000000"
+    Interest: "0.57%"
+    Offline-Interest: "0.057%"
+    Max-Interest-Amount: 650000
+
+  12:
+    Cost: "12800000"
+    Required-Items: "NETHERITE_BLOCK-48,DIAMOND_BLOCK-256"
+    Remove-Required-Items: true
+
+    Capacity: "130000000"
+    Interest: "0.60%"
+    Offline-Interest: "0.060%"
+    Max-Interest-Amount: 750000
+
+  13:
+    Cost: "25600000"
+    Required-Items: "NETHERITE_BLOCK-64,DIAMOND_BLOCK-256"
+    Remove-Required-Items: true
+
+    Capacity: "260000000"
+    Interest: "0.63%"
+    Offline-Interest: "0.063%"
+    Max-Interest-Amount: 850000
+
+  14:
+    Cost: "38400000"
+    Required-Items: "NETHERITE_BLOCK-96,DIAMOND_BLOCK-320"
+    Remove-Required-Items: true
+
+    Capacity: "520000000"
+    Interest: "0.66%"
+    Offline-Interest: "0.066%"
+    Max-Interest-Amount: 925000
+
+  15:
+    Cost: "51200000"
+    Required-Items: "NETHERITE_BLOCK-128,DIAMOND_BLOCK-384"
+    Remove-Required-Items: true
+
+    Capacity: "1300000000"
+    Interest: "0.70%"
+    Offline-Interest: "0.070%"
+    Max-Interest-Amount: 1000000
+
+Items:
+  # This is a special name, the item named as "Filler" will
+  # be placed everywhere in the gui where there is free space.
+  Filler:
+    Displayname: " "
+    Material: "AIR"
+    # You can apply all the values the same as other items.
+
+  Personal-Info:
+    Material: "HEAD-%PLAYER%"
+    Displayname: "<green>Minha conta"
+    Slot: 13
+    Lore:
+      - ""
+      - " <green><b>CONTA"
+      - " <green>➥ <white>Saldo: <green>%bankplus_balance_formatted%"
+      - " <green>➥ <white>Nível: <aqua>%bankplus_level%"
+      - " <green>➥ <white>Capacidade Máx.: <gray>%bankplus_capacity_formatted%"
+      - ""
+      - " <yellow><b>RENDIMENTO"
+      - " <yellow>➥ <white>Próximo rendimento: <gray>%bankplus_interest_cooldown%"
+      - " <yellow>➥ <white>Rendimento esperado: <gray>%bankplus_next_interest_formatted%"
+      - " <yellow>➥ <white>Taxa de rendimento: <gray>%bankplus_interest_rate%%"
+      - " <yellow>➥ <white>Taxa de rendimento offline: <gray>%bankplus_offline_interest_rate%%"
+      - ""
+      - "<gray><i>Taxa de saque: %bankplus_withdraw_taxes%%"
+      - "<gray><i>Taxa de depósito: %bankplus_deposit_taxes%%"
+    Glowing: true
+
+  How-Does-It-Work:
+    Material: "PAPER"
+    Displayname: "<yellow>Como funciona?"
+    Slot: 14
+    Lore:
+      - ""
+      - " <gray>Deposite seu dinheiro no banco para mantê-lo"
+      - " <gray>seguro contra mortes. Seu dinheiro no banco"
+      - " <gray>também rende todos os dias!"
+      - ""
+      - " <gray>Evolua o nível do seu banco para"
+      - " <gray>aumentar a capacidade e rendimentos."
+      - ""
+    Glowing: true
+
+  Upgrade:
+    Material: "BEACON"
+    Amount: 1
+    Slot: 15
+    Displayname: "<aqua>Evoluir conta"
+    Lore:
+      Default:
+        - ""
+        - " <aqua><b>PRÓXIMO NÍVEL"
+        - " <aqua>➥ <white>Nível: <gray>%bankplus_level% <dark_gray>-> <aqua>%bankplus_next_level%"
+        - " <aqua>➥ <green>Capacidade: <white>%bankplus_next_level_capacity_formatted%"
+        - " <aqua>➥ <green>Rendimento: <white>%bankplus_next_level_interest_rate%"
+        - " <aqua>➥ <green>Rendimento offline: <white>%bankplus_next_level_offline_interest_rate%"
+        - ""
+        - " <green><b>PREÇO"
+        - " <green>➥ <white>Coins: <gray>%bankplus_next_level_cost%"
+        - " <green>➥ <white>Itens necessários: <white>%bankplus_next_level_required_items%"
+        - ""
+        - "<green>Clique para evoluir sua conta"
+      15:
+        - ""
+        - "<dark_green>Seu banco está no último nível."
+        - "<dark_green>Obrigado por ser Cliente BLACK!"
+        - ""
+        - " <aqua><b>INFORMAÇÕES"
+        - " <aqua>➥ <white>Level: <aqua>%bankplus_level%"
+        - " <aqua>➥ <white>Capacidade: <gray>%bankplus_capacity_formatted%"
+        - " <aqua>➥ <white>Rendimento: <green>%bankplus_interest_rate%"
+        - " <aqua>➥ <white>Rendimento offline: <green>%bankplus_offline_interest_rate%"
+        - ""
+    Glowing: true
+    Actions:
+      - "[UPGRADE]"
+
+  Sacar10:
+    Material: "RED_CONCRETE"
+    Amount: 10
+    Displayname: "<red>Sacar 10%"
+    Slot: 30
+    Lore:
+      - ""
+      - " <red>➥ <white>Saque: <green>%formatter_number_shorten_pt-BR:_{bankplus_balance_percentage_10_long}%"
+      - " <red>➥ <white>Taxa de saque: <gray>%formatter_number_shorten_pt-BR:_{bankplus_calculate_withdraw_taxes_percentage_10_long}%"
+      - ""
+    Glowing: true
+    Actions:
+      - "[WITHDRAW] 10%"
+
+  Sacar25:
+    Material: "RED_CONCRETE"
+    Amount: 25
+    Displayname: "<red>Sacar 25%"
+    Slot: 31
+    Lore:
+      - ""
+      - " <red>➥ <white>Saque: <green>%formatter_number_shorten_pt-BR:_{bankplus_balance_percentage_25_long}%"
+      - " <red>➥ <white>Taxa de saque: <gray>%formatter_number_shorten_pt-BR:_{bankplus_calculate_withdraw_taxes_percentage_25_long}%"
+      - ""
+    Glowing: true
+    Actions:
+      - "[WITHDRAW] 25%"
+
+  SacarTudo:
+    Material: "RED_CONCRETE"
+    Amount: 64
+    Slot: 32
+    Displayname: "<red>Sacar tudo"
+    Lore:
+      - ""
+      - " <red>➥ <white>Saque: <green>%formatter_number_shorten_pt-BR:_{bankplus_balance_long}%"
+      - " <red>➥ <white>Taxa de saque: <gray>%formatter_number_shorten_pt-BR:_{bankplus_calculate_withdraw_taxes_percentage_100_long}%"
+      - ""
+    Glowing: true
+    Actions:
+      - "[WITHDRAW] 100%"
+
+  SacarPersonalizado:
+    Material: "OAK_SIGN"
+    Amount: 1
+    Slot: 34
+    Displayname: "<red>Sacar valor personalizado"
+    Lore:
+      - ""
+      - "<gray>Sacar um valor personalizado"
+      - "<gray>digitando no chat."
+      - ""
+    Glowing: true
+    Actions:
+      - "[WITHDRAW] CUSTOM"
+
+  Depositar10:
+    Material: "LIME_CONCRETE"
+    Amount: 10
+    Slot: 39
+    Displayname: "<green>Depositar 10%"
+    Lore:
+      - ""
+      - " <green>➥ <white>Depósito: <green>%formatter_number_shorten_pt-BR:_{bankplus_money_percentage_10_long}%"
+      - " <green>➥ <white>Taxa de depósito: <gray>%formatter_number_shorten_pt-BR:_{bankplus_calculate_deposit_taxes_percentage_10_long}%"
+      - ""
+    Glowing: true
+    Actions:
+      - "[DEPOSIT] 10%"
+
+  Depositar25:
+    Material: "LIME_CONCRETE"
+    Amount: 25
+    Slot: 40
+    Displayname: "<green>Depositar 25%"
+    Lore:
+      - ""
+      - " <green>➥ <white>Depósito: <green>%formatter_number_shorten_pt-BR:_{bankplus_money_percentage_25_long}%"
+      - " <green>➥ <white>Taxa de depósito: <gray>%formatter_number_shorten_pt-BR:_{bankplus_calculate_deposit_taxes_percentage_25_long}%"
+      - ""
+    Glowing: true
+    Actions:
+      - "[DEPOSIT] 25%"
+
+  DepositarTudo:
+    Material: "LIME_CONCRETE"
+    Amount: 64
+    Slot: 41
+    Displayname: "<green>Depositar tudo"
+    Lore:
+      - ""
+      - " <green>➥ <white>Depósito: <green>%formatter_number_shorten_pt-BR:_{bankplus_money_percentage_100_long}%"
+      - " <green>➥ <white>Taxa de depósito: <gray>%formatter_number_shorten_pt-BR:_{bankplus_calculate_deposit_taxes_percentage_100_long}%"
+      - ""
+    Glowing: true
+    Actions:
+      - "[DEPOSIT] 100%"
+
+  DepositButton5:
+    Material: "OAK_SIGN"
+    Amount: 1
+    Slot: 43
+    Displayname: "<green>Depositar valor personalizado"
+    Lore:
+      - ""
+      - "<gray>Depositar um valor personalizado"
+      - "<gray>digitando no chat."
+      - ""
+    Glowing: true
+    Actions:
+      - "[DEPOSIT] CUSTOM"

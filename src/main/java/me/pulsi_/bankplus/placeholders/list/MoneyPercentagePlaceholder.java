@@ -1,9 +1,9 @@
 package me.pulsi_.bankplus.placeholders.list;
 
-import me.pulsi_.bankplus.BankPlus;
 import me.pulsi_.bankplus.bankSystem.Bank;
 import me.pulsi_.bankplus.bankSystem.BankRegistry;
 import me.pulsi_.bankplus.bankSystem.BankUtils;
+import me.pulsi_.bankplus.economy.BPEconomy;
 import me.pulsi_.bankplus.placeholders.BPPlaceholder;
 import org.bukkit.entity.Player;
 
@@ -39,7 +39,7 @@ public class MoneyPercentagePlaceholder extends BPPlaceholder {
 
         if (percentage.compareTo(BigDecimal.ZERO) < 0) return "Invalid Number!";
 
-        BigDecimal wallet = BigDecimal.valueOf(BankPlus.INSTANCE().getVaultEconomy().getBalance(p));
+        BigDecimal wallet = BPEconomy.getEffectiveVaultBalance(p);
         BigDecimal amount = wallet.multiply(percentage).divide(BigDecimal.valueOf(100));
 
         Bank bank = BankRegistry.getBank(target);

@@ -1,6 +1,5 @@
 package me.pulsi_.bankplus.listeners.bankListener;
 
-import me.pulsi_.bankplus.BankPlus;
 import me.pulsi_.bankplus.account.BPPlayer;
 import me.pulsi_.bankplus.account.PlayerRegistry;
 import me.pulsi_.bankplus.bankSystem.*;
@@ -65,7 +64,7 @@ public class BankClickMethod {
                         if (!value.endsWith("%")) amount = BPFormatter.getStyledBigDecimal(value);
                         else {
                             BigDecimal percentage = BPFormatter.getStyledBigDecimal(value.replace("%", "")).divide(BigDecimal.valueOf(100));
-                            amount = BigDecimal.valueOf(BankPlus.INSTANCE().getVaultEconomy().getBalance(p)).multiply(percentage);
+                            amount = BPEconomy.getEffectiveVaultBalance(p).multiply(percentage);
                         }
                     } catch (NumberFormatException ex) {
                         BPLogger.Console.warn("Could not deposit because an invalid number has been specified! (Bank gui: " + bankName + ", Item slot: " + slot + ", Value: " + value + ")");
